@@ -222,6 +222,13 @@ class APIConfig(BaseSettings):
     host: str = Field(default="localhost")
     port: int = Field(default=5000)
     reload: bool = Field(default=False)
+    # Remote access (Cloudflare Tunnel / non-local peers). Loopback and
+    # Tailscale traffic never needs these.
+    auth_token: str = Field(default="")
+    cf_access_team_domain: str = Field(default="")
+    cf_access_aud: str = Field(default="")
+    # Comma-separated extra browser origins, e.g. https://aiden.sahiya.lk
+    cors_origins: str = Field(default="")
 
 
 class ESP32Config(BaseSettings):

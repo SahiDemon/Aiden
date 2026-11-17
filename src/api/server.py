@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from src.api.access_control import AccessControlMiddleware, AccessPolicy, parse_origins
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
 from src.database.neon_client import get_db_client, close_db_client
@@ -246,10 +247,28 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS middleware
+# Access control (added first so CORS wraps it and 403s still carry CORS headers)
+_api_settings = get_settings().api
+app.add_middleware(
+    AccessControlMiddleware,
+    policy=AccessPolicy(
+        auth_token=_api_settings.auth_token,
+        cf_team_domain=_api_settings.cf_access_team_domain,
+        cf_aud=_api_settings.cf_access_aud,
+    ),
+)
+
+# CORS middleware: local dashboard, Tailscale hostnames, and configured origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, specify exact origins
+    allow_origins=[
+        f"http://localhost:{_api_settings.port}",
+        f"http://127.0.0.1:{_api_settings.port}",
+        f"https://localhost:{_api_settings.port}",
+        "http://localhost:3000",
+        *parse_origins(_api_settings.cors_origins),
+    ],
+    allow_origin_regex=r"^https?://([a-z0-9-]+\.)*ts\.net$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
