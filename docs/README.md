@@ -18,6 +18,10 @@ Start with [Windows setup](setup.md), then use [configuration](configuration.md)
 
 ## Integration guides
 
+- [Receptionist prototype and phone feasibility](receptionist.md)
+- [Receptionist call-flow diagram](receptionist-call-flow.md)
+- [Bluetooth call-audio proof](receptionist-bluetooth-proof.md)
+- [Speech voices and the voice list file](speech-voices.md)
 - [Google Chirp TTS](guides/google-chirp-tts.md)
 - [UPS monitoring](guides/ups-monitoring.md) — review the shutdown behavior before enabling
 - [Personalized wake-word detection](guides/wake-word/personalized-v2.md)

@@ -152,8 +152,10 @@ def test_edge_cache_changes_with_rendered_voice_settings(setting, value):
 def test_edge_cache_reuses_audio_when_effective_rate_is_unchanged():
     engine = speech_engine()
     original = engine._cache_key("Hello")
-    engine.rate = 1.1
+    engine.rate = 1.004  # still "+0%", so the cached audio is reused
     assert engine._cache_key("Hello") == original
+    engine.rate = 1.1  # "+10%" is a different rendering
+    assert engine._cache_key("Hello") != original
 
 
 @pytest.mark.asyncio

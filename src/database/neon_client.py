@@ -488,6 +488,23 @@ class NeonDBClient:
                 return True
             return False
     
+    async def reschedule_timer(
+        self, timer_id: str, scheduled_time, duration_seconds: int
+    ) -> Optional[ScheduledTimer]:
+        """Move an active timer to a new due time"""
+        async with self.session() as session:
+            if not session:
+                return None
+            result = await session.execute(
+                select(ScheduledTimer).where(ScheduledTimer.id == timer_id)
+            )
+            timer = result.scalar_one_or_none()
+            if not timer or timer.status != "active":
+                return None
+            timer.scheduled_time = scheduled_time
+            timer.duration_seconds = duration_seconds
+            return timer
+
     async def cancel_timers_by_action(self, action: str, user_id: str = "default") -> int:
         """Cancel all active timers for a specific action"""
         async with self.session() as session:

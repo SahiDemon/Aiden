@@ -9,6 +9,7 @@ import re
 import unicodedata
 import time
 from typing import Optional, Tuple
+from src.utils.command_capabilities import normalize_media_action, command_action_error
 
 # from src.execution.app_launcher import get_app_launcher  <-- Moved to inside method to avoid circular import
 from src.media.audio_session_ducker import get_audio_session_ducker
@@ -90,7 +91,11 @@ class MediaRouter:
         volume: Optional[int] = None,
         device_name: Optional[str] = None,
     ) -> Tuple[bool, dict]:
-        action = action.lower()
+        action = normalize_media_action(action)
+        error = command_action_error({"type": "media_control", "params": {"action": action, "target": target}})
+        if error:
+            logger.warning("Rejected media action before device access: %s", error)
+            return False, {"type": "media", "message": "I couldn't verify a supported way to do that."}
         # Some model responses put the named player in query instead of
         # target ("resume Jellyfin" -> query="jellyfin"). Recover that
         # unambiguous control request before the generic browser fallback.
@@ -131,6 +136,12 @@ class MediaRouter:
             target = selected["target"]
         if action == "stop":
             action = "pause"
+        # Automatic player selection must also support the action before
+        # dispatch; provider-specific actions cannot fall through to another.
+        error = command_action_error({"type": "media_control", "params": {"action": action, "target": target}})
+        if error:
+            logger.warning("Rejected action for selected player: %s", error)
+            return False, {"type": "media", "message": "That player doesn't support this control."}
         if selected and target in {"youtube", "youtube_music"}:
             result = await self.browser_controller.control_session(action, selected, volume)
         elif target in {"youtube", "youtube_music"}:
@@ -618,6 +629,10 @@ class MediaRouter:
         volume: Optional[int],
         device_name: Optional[str],
     ) -> Tuple[bool, dict]:
+        error = command_action_error({"type": "media_control", "params": {"action": action, "target": "spotify"}})
+        if error:
+            logger.warning("Rejected Spotify action before device access: %s", error)
+            return False, {"type": "spotify", "message": "Spotify doesn't support this control."}
         if not self.spotify_client.is_enabled():
             logger.warning("Spotify integration requested but not configured.")
             return False, {"type": "spotify", "message": "Spotify integration is not configured."}
@@ -778,10 +793,19 @@ class MediaRouter:
             # This section should never be reached for transfer action
 
             if action == "play_liked_songs":
-                # Spotify API often fails on "spotify:collection:tracks" for desktop devices, so we just play what is current
-                device_id = await self._activate_device(device, play=True)
-                await self.spotify_client.play(device_id=device_id)
-                return True, {"type": "spotify", "message": "Resuming your music on Spotify."}
+                # The API cannot play the Liked Songs collection as a context, and "resume" fails with
+                # "Restriction violated" when nothing is paused: play a shuffled batch of saved tracks.
+                device_id = await self._activate_device(device, play=False)
+                try:
+                    uris = await self.spotify_client.get_liked_track_uris(50)
+                except SpotifyError as exc:
+                    logger.warning("Could not read Liked Songs: %s", exc)
+                    return False, {"type": "spotify", "message": "I couldn't read your liked songs from Spotify. "
+                                   "The Spotify login may need the library permission."}
+                if not uris:
+                    return False, {"type": "spotify", "message": "You don't have any liked songs on Spotify yet."}
+                await self.spotify_client.play(uris=uris, device_id=device_id)
+                return True, {"type": "spotify", "message": "Playing your liked songs on Spotify."}
 
             logger.info(f"Checking action '{action}' for get_current_track")
             if action in ("get_current_track", "identify", "what_song"):

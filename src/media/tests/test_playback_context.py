@@ -281,6 +281,26 @@ async def test_native_browser_session_detection_uses_playback_status(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action,start,volume,expected", [
+    ("audio.volume_up", 40, None, 50),
+    ("audio.volume_down", 40, None, 30),
+    ("audio.set_volume", 40, 65, 65),
+    ("audio.mute", 40, None, 0),
+    ("audio.unmute", 0, None, 50),
+])
+async def test_namespaced_spotify_volume_request_changes_selected_player(action, start, volume, expected):
+    """Replay the model's audio.volume_up command from the live failure."""
+    router = MediaRouter.__new__(MediaRouter)
+    device = {"id": "pc", "name": "PC", "type": "Computer", "is_active": True, "volume_percent": start}
+    router.spotify_client = SimpleNamespace(is_enabled=lambda: True,
+        get_devices=AsyncMock(return_value=[device]), set_volume=AsyncMock())
+    router._activate_device = AsyncMock(return_value="pc")
+    success, _ = await router.handle_media_command(action, target="spotify", volume=volume)
+    assert success
+    router.spotify_client.set_volume.assert_awaited_once_with(expected, device_id="pc")
+
+
+@pytest.mark.asyncio
 async def test_relative_spotify_volume_is_clamped_on_selected_device():
     router = MediaRouter.__new__(MediaRouter)
     device = {"id": "pc", "name": "PC", "type": "Computer", "is_active": True, "volume_percent": 95}

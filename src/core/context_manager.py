@@ -636,6 +636,20 @@ class ContextManager:
         }
         messages.append(system_message)
 
+        # Pending timers are small and can be asked about at any time, so always include them.
+        try:
+            from src.execution.timer_scheduler import get_timer_scheduler
+            scheduler = await get_timer_scheduler()
+            messages.append({
+                "role": "system",
+                "content": (
+                    "## SCHEDULED ACTIONS (live list; overrides anything said earlier)\n"
+                    + await scheduler.describe_active_timers()
+                ),
+            })
+        except Exception as e:
+            logger.warning(f"Could not add timer context: {e}")
+
         # Add relevant system context as a separate system message for visibility
         if system_context_str:
             messages.append({

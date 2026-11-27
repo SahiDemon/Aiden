@@ -10,6 +10,7 @@ from typing import Optional
 from src.speech.stt import get_stt_engine
 from src.speech.tts import get_tts_engine
 from src.utils.config import get_settings
+from src.speech.expression import expressionize
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -43,11 +44,11 @@ class UPSEventHandler:
 
         # Immediate engagement - ask right away
         message = (
-            f"Sir, we've lost power. We're running on UPS battery. "
-            f"Should I shut down the system now to be safe, or do you need time to save your work?"
+            f"We've lost power and we're running on the UPS battery. "
+            f"Should I shut down now, or do you need a few minutes to save your work?"
         )
 
-        await self.tts.speak(message)
+        await self.tts.speak(expressionize(message, "warning"))
         
         # Mark waiting for response
         self.waiting_for_response = True
@@ -117,35 +118,44 @@ class UPSEventHandler:
         # Cool shutdown message
         if force and reason == "critical_voltage":
             message = (
-                "Sir, battery voltage is critically low. "
-                "I'm forcing an emergency shutdown to protect the system. "
-                "Initiating shutdown now."
+                "Battery voltage is critically low, so I'm shutting the system down now to protect it."
             )
         elif force and (reason == "timeout" or reason == "second_attempt_timeout"):
             message = (
-                "Sir, our UPS battery check threshold has been reached. "
-                "Initiating mandatory automatic shutdown now. Goodbye, Sir."
+                "The battery check threshold has been reached, so I'm shutting down now. Goodbye."
             )
         elif force and reason == "critical_battery":
             message = (
                 "I'm forcing the system down to avoid data corruption. "
-                "All unsaved work will be lost. "
-                "Initiating shutdown now."
+                "Any unsaved work will be lost."
             )
         else:
             message = (
-                "Understood, Sir. "
-                "Initiating immediate shutdown. "
-                "See you on the other side."
+                "Understood. "
+                "Shutting down now. "
+                "See you soon."
             )
 
-        await self.tts.speak(message)
-        
-        # Give TTS time to finish
-        await asyncio.sleep(1)
-        
+        await self.tts.speak(expressionize(message, "warning"))
+
+        # speak() returns once the line is queued/streaming; let it finish before
+        # the power action, with a bounded wait so a stuck TTS cannot block shutdown.
+        # Forced (critical battery/voltage/timeout) shutdowns must not be held up
+        # by a slow or stuck TTS while the battery is draining: wait only briefly.
+        await self._wait_for_speech(timeout=6.0 if force else 15.0)
+
         # Execute shutdown immediately with 0 delay
         await self._execute_shutdown(delay=0)
+
+    async def _wait_for_speech(self, timeout: float = 25.0) -> None:
+        try:
+            finished = await self.tts.wait_until_done(timeout=timeout)
+            if finished is False:
+                logger.warning("UPS: speech did not finish within %.0fs; continuing", timeout)
+        except Exception as exc:
+            logger.debug(f"UPS: could not wait for speech ({exc}); using a short delay")
+            await asyncio.sleep(3)
+        await asyncio.sleep(0.5)  # let the last audio drain from the device buffer
 
     async def handle_power_restored(self):
         """Handle mains power returning while UPS protection is active."""
@@ -161,8 +171,8 @@ class UPSEventHandler:
 
         await self.tts.play_sound("success")
 
-        message = "Power is back online, Sir. Abort sequence confirmed."
-        await self.tts.speak(message)
+        message = "Power is back. Shutdown cancelled."
+        await self.tts.speak(expressionize(message, "success"))
 
         try:
             from src.core.context_manager import get_context_manager
@@ -378,7 +388,7 @@ class UPSEventHandler:
         else:
             logger.info("❌ User cancelled shutdown - will wait until second attempt to force shutdown without asking again")
             asyncio.create_task(
-                self.tts.speak("Understood, Sir. I will give you time. When our battery check threshold is reached, I will shut down automatically without asking.")
+                self.tts.speak(expressionize("Okay, take your time. When the battery gets low enough, I'll shut down automatically.", "thinking"))
             )
 
     def is_waiting_for_response(self) -> bool:

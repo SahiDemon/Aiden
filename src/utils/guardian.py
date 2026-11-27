@@ -53,6 +53,12 @@ log = logging.getLogger("guardian")
 # ---------------------------------------------------------------------------
 SENTINEL_PATH = PROJECT_ROOT / "src" / "temp" / ".guardian_stop"
 
+# Written by Aiden when it asks Windows to shut down or restart, so the child
+# disappearing right after is not treated as a crash.
+OS_SHUTDOWN_PATH = PROJECT_ROOT / "src" / "temp" / ".os_shutdown"
+OS_SHUTDOWN_MARKER_TTL = 120   # An older marker says nothing about this exit
+SHUTDOWN_GRACE_SECONDS = 90    # Still alive after this = shutdown was cancelled
+
 # ---------------------------------------------------------------------------
 # PID file — lets external tools (stop_aiden.ps1 etc.) find Aiden's PID
 # without having to scan all processes.
@@ -105,6 +111,41 @@ def signal_guardian_stop() -> None:
         log.info(f"Guardian sentinel written: {SENTINEL_PATH}")
     except Exception as exc:
         log.warning(f"Could not write guardian sentinel: {exc}")
+
+
+def signal_os_shutdown() -> None:
+    """Record that Aiden has just asked Windows to shut down or restart."""
+    try:
+        OS_SHUTDOWN_PATH.parent.mkdir(parents=True, exist_ok=True)
+        OS_SHUTDOWN_PATH.touch()
+    except Exception as exc:
+        log.warning(f"Could not write OS shutdown marker: {exc}")
+
+
+def _clear_os_shutdown() -> None:
+    try:
+        OS_SHUTDOWN_PATH.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _system_shutting_down() -> bool:
+    """True while Windows is ending the session, whoever started it."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))  # SM_SHUTTINGDOWN
+    except Exception:
+        return False
+
+
+def _shutdown_requested_by_aiden() -> bool:
+    try:
+        return time.time() - OS_SHUTDOWN_PATH.stat().st_mtime < OS_SHUTDOWN_MARKER_TTL
+    except OSError:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +307,7 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
 
     # Clear any leftover sentinel from a previous session
     _clear_sentinel()
+    _clear_os_shutdown()
 
     while True:
         # ----------------------------------------------------------------
@@ -279,8 +321,8 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
 
         if consecutive_crashes >= MAX_RESTARTS:
             msg = (
-                f"Sir, I have crashed {consecutive_crashes} times in a row and cannot "
-                "recover automatically. Please check the logs and restart me manually."
+                f"I've crashed {consecutive_crashes} times in a row and can't "
+                "recover on my own. Please check the logs and restart me manually."
             )
             log.error(msg)
             _speak(msg)
@@ -318,8 +360,8 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
             consecutive_crashes += 1
             delay = _backoff(consecutive_crashes)
             _speak(
-                f"Sir, I failed to start. This is attempt {consecutive_crashes}. "
-                f"Retrying in {int(delay)} seconds."
+                f"I couldn't start. That was attempt {consecutive_crashes}. "
+                f"Trying again in {int(delay)} seconds."
             )
             log.info(f"Retrying in {delay}s …")
             time.sleep(delay)
@@ -358,7 +400,21 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
             log.info(f"Exit code {exit_code} is a clean exit. Guardian stopping.")
             return
 
-        # 3. Treat as a crash — announce, back-off, restart
+        # 3. Did Aiden go away because the computer is shutting down?
+        shutting_down = _system_shutting_down()
+        if shutting_down or _shutdown_requested_by_aiden():
+            log.info("Computer is shutting down — not treating this exit as a crash.")
+            # Windows normally ends this process during the wait.
+            if not shutting_down:
+                time.sleep(SHUTDOWN_GRACE_SECONDS)
+            while _system_shutting_down():
+                time.sleep(SHUTDOWN_GRACE_SECONDS)
+            log.info("Computer is still running — restarting Aiden quietly.")
+            _clear_os_shutdown()
+            attempt += 1
+            continue
+
+        # 4. Treat as a crash — announce, back-off, restart
         uptime_str = (
             f"{int(uptime // 60)} minutes and {int(uptime % 60)} seconds"
             if uptime >= 60
@@ -374,8 +430,8 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
                 "Restarting immediately…"
             )
             _speak(
-                f"Sir, I encountered an unexpected error after running for {uptime_str} "
-                "and had to shut down. Restarting now. One moment please."
+                f"I hit an unexpected error after running for {uptime_str} "
+                "and had to shut down. Restarting now."
             )
         else:
             consecutive_crashes += 1
@@ -385,8 +441,8 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
                 f"Crash #{consecutive_crashes}. Restarting in {delay}s…"
             )
             _speak(
-                f"Sir, I crashed on startup. This is crash number {consecutive_crashes}. "
-                f"I will try again in {int(delay)} seconds."
+                f"I crashed on startup. That's crash number {consecutive_crashes}. "
+                f"Trying again in {int(delay)} seconds."
             )
 
         attempt += 1

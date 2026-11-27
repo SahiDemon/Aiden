@@ -14,6 +14,7 @@ from typing import Optional
 
 from src.speech.tts import get_tts_engine
 from src.utils.config import get_settings
+from src.speech.expression import expressionize
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -236,10 +237,10 @@ class MediaIdleMonitor:
         tts = get_tts_engine()
         await tts.play_sound("warning")
         message = (
-            f"Sir, the system has been idle for {timeout_minutes} minutes. "
-            "Initiating automatic power-saving shutdown in 15 seconds. Move your mouse or press any key to abort."
+            f"The PC has been idle for {timeout_minutes} minutes, so I'll shut it down in 15 seconds. "
+            "Move the mouse or press any key to cancel."
         )
-        await tts.speak(message)
+        await tts.speak(expressionize(message, "warning"))
 
         # Wait 15 seconds to allow user to abort by moving mouse/keyboard
         await asyncio.sleep(15.0)
@@ -254,13 +255,19 @@ class MediaIdleMonitor:
         if current_idle < 15.0:
             logger.info(f"Idle shutdown aborted by user activity (current idle: {current_idle:.1f}s).")
             await tts.play_sound("success")
-            await tts.speak("Shutdown aborted, Sir. Resuming normal operations.")
+            await tts.speak(expressionize("Okay, shutdown cancelled.", "success"))
             self._warning_triggered = False
             return
 
         logger.critical("💤 EXECUTING MEDIA IDLE AUTO-SHUTDOWN")
-        await tts.speak("Shutting down now. Goodnight, Sir.")
-        await asyncio.sleep(1.0)
+        await tts.speak(expressionize("Shutting down now. Goodnight.", "neutral"))
+        # speak() returns once the line is queued/streaming; wait for it to finish.
+        try:
+            await tts.wait_until_done(timeout=20.0)
+        except Exception as exc:
+            logger.debug(f"Idle shutdown: could not wait for speech ({exc})")
+            await asyncio.sleep(3.0)
+        await asyncio.sleep(0.5)
 
         try:
             subprocess.run(["shutdown", "/s", "/f", "/t", "0"], check=False)

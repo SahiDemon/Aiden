@@ -42,6 +42,9 @@ class GeminiClient:
         if self.settings.gemini.api_key_3:
             self.api_keys.append(self.settings.gemini.api_key_3)
         
+        # The same key is often listed twice (GEMINI_API_KEY and GEMINI_API_KEY_1): rotate through distinct keys only.
+        self.api_keys = list(dict.fromkeys(k for k in self.api_keys if k))
+
         if not self.api_keys:
             raise ValueError("No Gemini API keys configured (GEMINI_API_KEY or GEMINI_API_KEY_1/2/3)")
         
@@ -57,7 +60,10 @@ class GeminiClient:
     
     async def initialize(self):
         """Async initialization to load working key from Redis"""
-        working_index = await self._load_working_key_index()
+        # Always start on the FIRST key (the paid one; it also keeps the implicit prompt cache warm).
+        # A secondary key is only a fallback while the first is failing, so a previously saved
+        # "working key" index is deliberately ignored.
+        working_index = None
         if working_index is not None:
             self.current_key_index = working_index
             self.initial_key_index = working_index
@@ -109,11 +115,27 @@ class GeminiClient:
             "too many requests",
             "api key not valid",
             "api key expired",
+            "api_key_invalid",
+            # A revoked/leaked/forbidden key is a KEY problem: rotate to the next key instead of failing.
+            "reported as leaked",
+            "api key was reported",
+            "permission_denied",
+            "permission denied",
+            "403",
             "400"
         ]
         
         return any(indicator in error_str for indicator in rate_limit_indicators)
     
+    PRIMARY_RETRY_SECONDS = 300
+
+    def _return_to_primary_if_due(self) -> None:
+        """After a fallback rotation, try the first (primary) key again after a cool-down."""
+        if self.current_key_index != 0 and time.time() - getattr(self, "_rotated_at", 0.0) > self.PRIMARY_RETRY_SECONDS:
+            self.current_key_index = 0
+            self._configure_client()
+            logger.info("Gemini: back on the primary API key")
+
     def _rotate_api_key(self) -> bool:
         """Rotate to next available API key"""
         if len(self.api_keys) <= 1:
@@ -124,6 +146,7 @@ class GeminiClient:
         self.current_key_index = (self.current_key_index + 1) % len(self.api_keys)
         self._configure_client()
         self.key_rotated = True
+        self._rotated_at = time.time()
         
         logger.info(f"Rotated to API key {self.current_key_index + 1} of {len(self.api_keys)}")
         return True
@@ -144,7 +167,8 @@ class GeminiClient:
         return None
     
     async def _save_working_key_index(self, index: int):
-        """Save the working API key index to Redis"""
+        """Deliberately a no-op: the primary key is always preferred (see initialize())."""
+        return
         try:
             from src.database.redis_client import get_redis_client
             redis = await get_redis_client()
@@ -167,6 +191,7 @@ class GeminiClient:
         Returns:
             Parsed JSON response with intent, commands, and response text
         """
+        self._return_to_primary_if_due()
         # Track if we've rotated for this request
         rotated_this_request = False
         max_retries = len(self.api_keys)  # Try all available keys
@@ -339,6 +364,8 @@ class GeminiClient:
             "update_context":    parsed.get("update_context", True),
             "expecting_followup": parsed.get("expecting_followup", False),
             "needs_context":     parsed.get("needs_context", []),
+            # Short mood phrase for expressive TTS; sanitised by the assistant.
+            "tone":              parsed.get("tone") if isinstance(parsed.get("tone"), str) else None,
         }
 
 

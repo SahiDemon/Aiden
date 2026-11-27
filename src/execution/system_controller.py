@@ -97,7 +97,7 @@ class SystemController:
         command = "shutdown /s /t 6"
         if force:
             command += " /f"
-        return self._run_simple_command(command)
+        return self._run_power_off_command(command)
 
     async def restart(self, force: bool = False) -> bool:
         """Restart Windows"""
@@ -105,7 +105,7 @@ class SystemController:
         command = "shutdown /r /t 6"
         if force:
             command += " /f"
-        return self._run_simple_command(command)
+        return self._run_power_off_command(command)
 
     async def sleep(self) -> bool:
         """Put Windows to sleep"""
@@ -151,6 +151,15 @@ class SystemController:
         except Exception as e:
             logger.error(f"Error executing command: {e}")
             return False, str(e)
+
+    def _run_power_off_command(self, command: str) -> bool:
+        success = self._run_simple_command(command)
+        if success:
+            # Tell the watchdog that Aiden closing next is expected.
+            from src.utils.guardian import signal_os_shutdown
+
+            signal_os_shutdown()
+        return success
 
     def _run_simple_command(self, command: str) -> bool:
         success, _, stderr = self._run_command(command, shell=True)

@@ -52,6 +52,10 @@ Examples depend on your configured integrations, available devices, and the info
 
 **Playback follows what you are using.** The media router checks Spotify, Jellyfin, and Windows browser media sessions. It remembers playback temporarily paused for listening and preserves a requested pause through follow-up turns. If the choice is ambiguous, it asks rather than choosing an arbitrary player.
 
+**Live mode is a real-time conversation.** Press **Live** in the dashboard for a Gemini Live voice session: talk naturally, interrupt at any time, and Aiden acts on commands while it keeps talking. It runs separately from the wake word, with a session time limit, idle timeout, and a daily spend cap. Risky actions (power, closing programs, shell commands) still need confirmation. [Live mode guide →](docs/live-mode.md)
+
+**Replies sound expressive.** Spoken replies default to streaming Gemini TTS (voice "Fola") with tone and inline expression tags, a per-key rotation and audio cache, and automatic fallback to Edge, then offline TTS. Aiden also starts speaking its planned reply before commands finish and reports failures afterwards. Pick and preview voices in **Settings → Speech**. [Speech voices →](docs/speech-voices.md)
+
 **The voice path prepares before the cue.** CPU ONNX speech detection, microphone readiness checks, and a small background warm-up help reduce cold listening delays. They improve readiness without promising a fixed response time.
 
 ## How Aiden fits together
@@ -172,17 +176,19 @@ Hotkeys can be changed in `.env`. Wake phrases depend on the selected engine and
 | --- | --- | --- |
 | Groq / Gemini / Ollama | Cloud or local LLM responses | [Configuration](docs/configuration.md) |
 | Vosk / Porcupine / openWakeWord | Local wake-word detection | [Microphone and activation](docs/configuration.md#microphone-and-activation) |
-| Edge / Google / local TTS options | Spoken replies | [Configuration](docs/configuration.md), [Google voices](docs/guides/google-chirp-tts.md) |
+| Gemini TTS / Edge / Google / local TTS | Spoken replies (Gemini is the default, with Edge and offline fallback) | [Speech voices](docs/speech-voices.md), [Configuration](docs/configuration.md), [Google voices](docs/guides/google-chirp-tts.md) |
+| Gemini Live | Real-time voice conversations from the dashboard | [Live mode](docs/live-mode.md) |
+| Receptionist (experimental) | Opt-in, separate-process call-handling prototype with English/Sinhala prompts; phone integration is unproven | [Receptionist](docs/receptionist.md), [call flow](docs/receptionist-call-flow.md) |
 | Spotify | Music search and playback control | `SPOTIFY_*` credentials |
 | Jellyfin | Movie and series playback on connected sessions | `JELLYFIN_URL` and `JELLYFIN_API_KEY` |
 | Chromium media sessions | Current browser playback controls on Windows | Installed Windows media dependencies and a browser that publishes media sessions |
 | ESP32 | Smart-home controls and device state | Enable and configure your own device |
 | UPS monitoring | Optional power alerts and shutdown behavior | [UPS guide](docs/guides/ups-monitoring.md) |
-| Cloudflare Tunnel | Optional access from another device | [Security and remote access](SECURITY.md) |
+| Cloudflare Tunnel | Optional access from another device, gated by a Cloudflare Access JWT or `API_AUTH_TOKEN` | [Security and remote access](SECURITY.md) |
 
 ### What stays local—and what needs the network
 
-Wake-word detection, microphone capture, speech activity detection, and Windows actions run on your PC. PC command audio is sent to Groq for transcription. Cloud LLMs and cloud speech services require internet access; Ollama can provide local LLM responses. Dashboard device-microphone input uses the browser's speech-recognition support.
+Wake-word detection, microphone capture, speech activity detection, and Windows actions run on your PC. PC command audio is sent to Groq for transcription. Cloud LLMs and cloud speech services require internet access; Ollama can provide local LLM responses. Dashboard device-microphone input uses the browser's speech-recognition support. Live mode streams your microphone audio from the browser through the local backend to Gemini, and only starts when you press **Go live**. The receptionist prototype is a separate opt-in process and does not upload call audio.
 
 Credentials belong in `.env`, never in Git. The backend normally listens on localhost and does not provide its own authenticated-user boundary. Configure access protection before publishing it remotely. [Data flow and security →](SECURITY.md)
 
@@ -233,6 +239,9 @@ Environments, model binaries, logs, caches, and generated builds stay local. Som
 | [Architecture](docs/architecture.md) | You want to understand the system and request lifecycle. |
 | [Troubleshooting](docs/troubleshooting.md) | Something is not working as expected. |
 | [Voice latency](docs/voice-latency.md) | You are investigating response timing. |
+| [Live mode](docs/live-mode.md) | You want real-time Gemini Live voice conversations. |
+| [Speech voices](docs/speech-voices.md) | You want to change or add spoken-reply voices. |
+| [Receptionist](docs/receptionist.md) | You are exploring the experimental call-handling prototype. |
 | [Security](SECURITY.md) | You are configuring credentials or remote access. |
 | [Changelog](docs/CHANGELOG.md) | You want the project history. |
 
@@ -242,6 +251,6 @@ Environments, model binaries, logs, caches, and generated builds stay local. Som
 
 **Built around your Windows desktop, connected through conversation.**
 
-`voice-assistant` · `windows-automation` · `two-pass-ai` · `react-dashboard` · `electron` · `smart-home`
+`voice-assistant` · `gemini-live` · `windows-automation` · `two-pass-ai` · `react-dashboard` · `electron` · `smart-home`
 
 </div>

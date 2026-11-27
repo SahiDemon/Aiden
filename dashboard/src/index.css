@@ -240,3 +240,22 @@ button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid
  .settings-dialog [role="dialog"] { max-width:100%; }.settings-dialog .theme-options { grid-template-columns:1fr; gap:12px; }.theme-option { display:grid; grid-template-columns:95px 1fr; gap:5px 14px; align-items:center; padding:12px; }.theme-preview { grid-row:1 / 4; height:80px; margin:0; }.theme-option small,.theme-selection { margin-top:0; }.appearance-settings h2 { font-size:24px; }
  .settings-dialog [class*="DialogHeader"], .settings-dialog [class*="border-b"] { padding-right:40px; }.text-chat-hint { font-size:9px; }.text-chat-hint > span { display:none; }
 }
+
+.workspace-nav nav button.nav-live svg { color: #ff6a57; }
+.nav-live-dot { position: relative; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: #ff6a57; }
+.nav-live-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: nav-live-ping 1.6s cubic-bezier(.23,1,.32,1) infinite; }
+@keyframes nav-live-ping { to { transform: scale(3); opacity: 0; } }
+.mobile-nav button { position: relative; flex: 1; min-width: 0; padding-left: 4px; padding-right: 4px; }
+.mobile-nav .nav-live-dot { position: absolute; top: 6px; right: calc(50% - 20px); margin: 0; }
+.mobile-nav button.nav-live svg { color: #ff6a57; }
+
+/* Scheduled actions float beside the conversation on desktop and sit in the page flow on phones. */
+.workspace-main { position: relative; }
+.timer-dock { position: absolute; top: 96px; right: 24px; width: 320px; z-index: 20; }
+@media (max-width: 760px) {
+  .timer-dock { position: static; width: auto; flex-shrink: 0; margin: 10px 16px 0; }
+  .timer-dock > button { padding: 10px 12px; box-shadow: none; }
+  .timer-dock > div { box-shadow: none; }
+  .timer-dock .timer-list { max-height: 40dvh; }
+  .device-panel { width: 100%; bottom: calc(60px + max(6px, env(safe-area-inset-bottom))); border-left: 0; padding-bottom: 28px; }
+}

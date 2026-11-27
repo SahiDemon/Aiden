@@ -58,6 +58,16 @@ def find_best_device(devices: List[Dict[str, object]], target_name: Optional[str
                     logger.info(f"Found device by partial word match '{word}': {device['name']}")
                     return device
         
+        # "Speakers"/"headphones" name a Windows AUDIO OUTPUT, not a Spotify Connect device. If nothing
+        # matched by name, play on this PC (the computer device); the output switch is handled elsewhere.
+        output_words = {"speaker", "speakers", "headphone", "headphones", "headset", "earbuds", "earphones", "output"}
+        if set(original_target.replace(",", " ").split()) & output_words:
+            computers = [d for d in devices if str(d.get("type", "")).lower() == "computer"]
+            if computers:
+                chosen = next((d for d in computers if d.get("is_active")), computers[0])
+                logger.info(f"'{target_name}' is an audio output, not a Spotify device; using computer device: {chosen['name']}")
+                return chosen
+
         logger.warning(f"No device matched '{target_name}'")
         return None
 

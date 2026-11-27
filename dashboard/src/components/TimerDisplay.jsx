@@ -49,8 +49,9 @@ const getTimerDetails = (timer) => {
         return { label: `${action} ${target}`, detail: 'Media', icon: Music2 };
     }
 
-    if (ACTION_DETAILS[commandType]) {
-        return { ...ACTION_DETAILS[commandType], detail: 'Computer' };
+    const powerAction = commandType === 'system_command' ? params.action : commandType;
+    if (ACTION_DETAILS[powerAction]) {
+        return { ...ACTION_DETAILS[powerAction], detail: 'Computer' };
     }
 
     return { label: titleCase(commandType), detail: 'Scheduled action', icon: Clock3 };
@@ -61,30 +62,30 @@ const TimerRow = ({ timer, remaining, onCancel, cancelling }) => {
     const isImminent = remaining <= 60;
 
     return (
-        <li className="rounded-2xl border border-white/[0.09] bg-white/[0.035] px-4 py-4 transition-colors hover:bg-white/[0.055]">
+        <li className="rounded-xl border border-[var(--theme-line)] bg-[var(--subtle-bg)] px-4 py-4">
             <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-300/15 bg-sky-300/[0.07] text-sky-200">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--theme-line)] bg-[var(--control-bg)] text-[var(--amber)]">
                     <Icon className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-slate-100">{label}</p>
-                    <p className="mt-0.5 text-xs text-slate-400">{detail}</p>
+                    <p className="truncate text-sm font-semibold text-[var(--ink)]">{label}</p>
+                    <p className="mt-0.5 text-xs text-[var(--quiet)]">{detail}</p>
                 </div>
                 <div className="text-right">
-                    <time className="block font-mono text-lg font-semibold tabular-nums tracking-tight text-sky-100">
+                    <time className="block font-mono text-lg font-semibold tabular-nums tracking-tight text-[var(--ink)]">
                         {formatTime(remaining)}
                     </time>
-                    <span className={`text-[11px] font-medium ${isImminent ? 'text-amber-200' : 'text-slate-500'}`}>
+                    <span className={`text-[11px] font-medium ${isImminent ? 'text-[var(--amber)]' : 'text-[var(--quiet)]'}`}>
                         {isImminent ? 'Due shortly' : 'Scheduled'}
                     </span>
                 </div>
             </div>
-            <div className="mt-3 flex justify-end border-t border-white/[0.07] pt-3">
+            <div className="mt-3 flex justify-end border-t border-[var(--theme-line)] pt-3">
                 <button
                     type="button"
                     onClick={() => onCancel(timer.id)}
                     disabled={cancelling}
-                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-400/10 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--quiet)] transition-colors hover:bg-rose-400/10 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--amber)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     {cancelling ? 'Cancelling…' : 'Cancel'}
                 </button>
@@ -143,51 +144,51 @@ const TimerDisplay = ({ timers = [], onTimerUpdate }) => {
     const NextIcon = nextDetails.icon;
 
     return (
-        <section className="fixed left-1/2 top-5 z-50 w-[calc(100%_-_2rem)] max-w-sm -translate-x-1/2 md:left-auto md:right-6 md:top-24 md:w-80 md:translate-x-0" aria-label="Scheduled actions">
+        <section className="timer-dock" aria-label="Scheduled actions">
             {!expanded ? (
                 <button
                     type="button"
                     onClick={() => setExpanded(true)}
-                    className="group w-full rounded-2xl border border-white/[0.12] bg-[#171d29]/95 p-4 text-left shadow-[0_18px_45px_rgba(0,0,0,0.28)] backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:border-sky-200/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70 motion-reduce:transform-none"
+                    className="group w-full rounded-2xl border border-[var(--theme-line)] bg-[var(--panel-bg)] p-4 text-left shadow-[0_8px_32px_#0003] transition duration-200 hover:-translate-y-0.5 hover:border-[var(--amber)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--amber)] motion-reduce:transform-none"
                     aria-expanded="false"
                 >
                     <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-300/15 bg-sky-300/[0.07] text-sky-200">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--theme-line)] bg-[var(--control-bg)] text-[var(--amber)]">
                             <NextIcon className="h-4 w-4" aria-hidden="true" />
                         </div>
                         <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold text-slate-100">{nextDetails.label}</p>
-                            <p className="mt-0.5 text-xs text-slate-400">
+                            <p className="truncate text-sm font-semibold text-[var(--ink)]">{nextDetails.label}</p>
+                            <p className="mt-0.5 text-xs text-[var(--quiet)]">
                                 {timers.length === 1 ? 'Scheduled action' : `${timers.length} scheduled actions`}
                             </p>
                         </div>
-                        <time className="font-mono text-xl font-semibold tabular-nums tracking-tight text-sky-100">
+                        <time className="font-mono text-xl font-semibold tabular-nums tracking-tight text-[var(--ink)]">
                             {formatTime(nextRemaining)}
                         </time>
                     </div>
                     {nextRemaining <= 60 && (
-                        <p className="mt-3 border-t border-white/[0.07] pt-3 text-xs font-medium text-amber-200">
+                        <p className="mt-3 border-t border-[var(--theme-line)] pt-3 text-xs font-medium text-[var(--amber)]">
                             Due in under a minute
                         </p>
                     )}
                 </button>
             ) : (
-                <div className="overflow-hidden rounded-2xl border border-white/[0.12] bg-[#171d29]/95 shadow-[0_22px_55px_rgba(0,0,0,0.34)] backdrop-blur-md">
+                <div className="overflow-hidden rounded-2xl border border-[var(--theme-line)] bg-[var(--panel-bg)] shadow-[0_8px_32px_#0003]">
                     <header className="flex items-center justify-between px-5 py-4">
                         <div>
-                            <p className="text-sm font-semibold text-slate-100">Scheduled actions</p>
-                            <p className="mt-0.5 text-xs text-slate-400">{timers.length} active {timers.length === 1 ? 'timer' : 'timers'}</p>
+                            <p className="text-sm font-semibold text-[var(--ink)]">Scheduled actions</p>
+                            <p className="mt-0.5 text-xs text-[var(--quiet)]">{timers.length} active {timers.length === 1 ? 'timer' : 'timers'}</p>
                         </div>
                         <button
                             type="button"
                             onClick={() => setExpanded(false)}
-                            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.07] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--quiet)] transition-colors hover:bg-[var(--control-bg)] hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--amber)]"
                             aria-label="Collapse scheduled actions"
                         >
                             <X className="h-4 w-4" aria-hidden="true" />
                         </button>
                     </header>
-                    <ul className="max-h-80 space-y-2 overflow-y-auto border-t border-white/[0.07] px-3 py-3" aria-live="polite">
+                    <ul className="timer-list max-h-80 space-y-2 overflow-y-auto border-t border-[var(--theme-line)] px-3 py-3" aria-live="polite">
                         {orderedTimers.map((timer) => (
                             <TimerRow
                                 key={timer.id}

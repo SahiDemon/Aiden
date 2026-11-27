@@ -229,6 +229,7 @@ async def lifespan(app: FastAPI):
     # Cleanup on shutdown
     logger.info("Shutting down Aiden API server...")
     try:
+        await shutdown_live()
         await close_db_client()
         await close_redis_client()
         await close_gemini_client()
@@ -273,6 +274,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Live (Gemini realtime voice) mode: separate from the wake-word pipeline.
+from src.api.live import router as live_router, shutdown_live
+app.include_router(live_router)
+from src.api.speech_options import router as speech_options_router
+app.include_router(speech_options_router)
 
 # ===== REST API Endpoints =====
 
@@ -973,6 +980,10 @@ try:
         # Don't catch API routes
         if full_path.startswith("api/"):
             return {"error": "Not found"}
+        # Real build assets (live-worklet.js, manifest, icons) are served as files, never as index.html.
+        candidate = (dashboard_build / full_path).resolve()
+        if full_path and candidate.is_file() and candidate.is_relative_to(dashboard_build.resolve()):
+            return FileResponse(str(candidate))
         return FileResponse(str(dashboard_build / "index.html"))
 except Exception:
     logger.warning("Dashboard build not found - dashboard will not be served")

@@ -14,6 +14,7 @@ from src.execution.timer_scheduler import get_timer_scheduler
 from src.database.neon_client import get_db_client
 from src.media.media_router import get_media_router
 from src.utils.logger import get_logger
+from src.utils.command_capabilities import command_action_error
 
 logger = get_logger(__name__)
 
@@ -86,6 +87,12 @@ class CommandExecutor:
                     "response_data": None, "error": "Invalid command: expected a type and parameter object"}
         command_type = command.get("type")
         params = command.get("params", {})
+        validation_error = command_action_error(command)
+        if validation_error:
+            logger.warning("Rejected command before execution: %s", validation_error)
+            return {"success": False, "command": command_type, "params": params,
+                    "response_data": {"message": "I couldn't verify a supported way to do that, so I didn't run it."},
+                    "error": validation_error}
         
         logger.info(f"Executing command: {command_type} with params: {params}")
         
@@ -113,6 +120,9 @@ class CommandExecutor:
                 
                 case "cancel_timer":
                     success = await self._handle_cancel_timer(params)
+
+                case "update_timer":
+                    success = await self._handle_update_timer(params)
                 
                 case "fan_control":
                     success, response_data = await self._handle_fan_control(params)
@@ -760,8 +770,11 @@ class CommandExecutor:
                 or not isinstance(command_data.get("params", {}), dict)
             ):
                 return False, "Scheduled command must include a command with a type"
+            validation_error = command_action_error(command_data)
+            if validation_error:
+                return False, validation_error
             command_type = str(command_data["type"]).lower()
-            if command_type in {"scheduled_command", "cancel_timer", "self_termination", "restart_application"}:
+            if command_type in {"scheduled_command", "cancel_timer", "update_timer", "self_termination", "restart_application"}:
                 return False, f"Cannot schedule command type: {command_type}"
             if command_type not in _SCHEDULABLE_COMMAND_TYPES:
                 return False, f"Unsupported scheduled command type: {command_type}"
@@ -833,6 +846,17 @@ class CommandExecutor:
 
         return None
     
+    async def _handle_update_timer(self, params: Dict[str, Any]) -> bool:
+        """Change when an existing timer runs"""
+        if not self.timer_scheduler:
+            await self.initialize_timer_scheduler()
+        return await self.timer_scheduler.update_timer(
+            str(params.get("timer_id") or ""),
+            duration_seconds=params.get("duration_seconds"),
+            add_seconds=params.get("add_seconds"),
+            user_id=params.get("user_id", "default"),
+        )
+
     async def _handle_cancel_timer(self, params: Dict[str, Any]) -> bool:
         """Handle timer cancellation"""
         if not self.timer_scheduler:

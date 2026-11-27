@@ -15,6 +15,10 @@ from src.ai.gemini_client import get_gemini_client
 from src.ai.ollama_client import get_ollama_client
 from src.core.context_manager import get_context_manager
 from src.execution.command_executor import get_command_executor
+from src.utils.command_capabilities import command_action_error, normalize_media_action, plan_action_errors
+from src.speech.expression import (
+    ensure_expression, expressionize, infer_mood, parse_tone, startup_greeting, strip_expression,
+)
 from src.speech.stt import get_stt_engine
 from src.speech.tts import get_tts_engine
 from src.speech.wake_detection import WakeDetection
@@ -272,7 +276,8 @@ def _needs_action_repair(user_text: str, ai_response: Dict[str, Any]) -> bool:
     commands = ai_response.get("commands") or []
     response = str(ai_response.get("response") or "")
     return bool(
-        (commands and (ai_response.get("expecting_followup") or _is_capability_refusal(response)))
+        plan_action_errors(commands)
+        or (commands and (ai_response.get("expecting_followup") or _is_capability_refusal(response)))
         or (
             not commands
             and ai_response.get("intent") in {"command", "multi_command", "system_command"}
@@ -316,6 +321,11 @@ def _validated_ai_commands(raw_commands: Any) -> List[Dict[str, Any]]:
         if not isinstance(command_type, str):
             continue
         params = command["params"]
+        if command_type == "media_control" and isinstance(params.get("action"), str):
+            params = {**params, "action": normalize_media_action(params["action"])}
+            command = {**command, "params": params}
+        if command_action_error(command):
+            continue
         action = params.get("action")
 
         if command_type == "media_control":
@@ -358,20 +368,33 @@ def _validated_ai_commands(raw_commands: Any) -> List[Dict[str, Any]]:
             if nested is not None:
                 if (
                     not isinstance(nested, dict)
-                    or nested.get("type") in {"scheduled_command", "cancel_timer", "self_termination", "restart_application"}
+                    or nested.get("type") in {"scheduled_command", "cancel_timer", "update_timer", "self_termination", "restart_application"}
                     or not _validated_ai_commands([nested])
                 ):
                     continue
             elif action not in {"shutdown", "restart", "sleep", "hibernate", "lock"}:
                 continue
             command = {**command, "params": {**params, "duration_seconds": duration_seconds}}
+        elif command_type == "update_timer":
+            if not isinstance(params.get("timer_id"), str) or not params["timer_id"].strip():
+                continue
+            keys = [key for key in ("duration_seconds", "add_seconds") if params.get(key) is not None]
+            if len(keys) != 1:
+                continue
+            try:
+                change = float(params[keys[0]])
+            except (TypeError, ValueError):
+                continue
+            if not 0 < abs(change) <= 31_536_000 or (keys[0] == "duration_seconds" and change < 0):
+                continue
+            command = {**command, "params": {**params, keys[0]: change}}
         elif command_type == "shell_command":
             if not isinstance(params.get("command"), str) or not params["command"].strip():
                 continue
         elif command_type == "fan_control":
             if not (params.get("control_id") or params.get("operation") or action):
                 continue
-        elif command_type not in {"fan_control", "cancel_timer", "self_termination", "restart_application"}:
+        elif command_type not in {"fan_control", "cancel_timer", "update_timer", "self_termination", "restart_application"}:
             continue
 
         validated.append(command)
@@ -507,6 +530,82 @@ def build_fan_spoken_response(payload: Any) -> Optional[str]:
         return f"Setting the fan mode to {target}."
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# Speak-before-execute classification
+#
+# Normally Aiden speaks the brain's planned reply ("Okay, I'll turn off the
+# fan") while the commands run, and only speaks again if a command FAILS.
+#
+# RESULT_DEPENDENT: the spoken answer is built from what the command returns,
+#   so the reply must wait for the result:
+#     system_control  system.battery_status / cpu_usage / gpu_status
+#     media_control   get_current_track / identify / what_song
+#     ups_control     get_status / status
+#     media_control   target jellyfin + any play* action (it picks the episode)
+#   A plan also waits when it is a question (intent "question" or a reply that
+#   ends in "?"), expects a follow-up, or came from a needs_context two-pass.
+#
+# SPEAK_THEN_ACT: the action would cut the reply off (power actions, the app
+#   exiting/restarting, scheduled commands). The reply is spoken first and
+#   playback is awaited before these commands run.
+# ---------------------------------------------------------------------------
+RESULT_DEPENDENT_ACTIONS: Dict[str, frozenset] = {
+    "system_control": frozenset({"system.battery_status", "system.cpu_usage", "system.gpu_status"}),
+    "media_control": frozenset({"get_current_track", "identify", "what_song"}),
+    "ups_control": frozenset({"get_status", "status"}),
+}
+SPEAK_THEN_ACT_SYSTEM_ACTIONS = frozenset({"shutdown", "restart", "sleep", "hibernate", "lock"})
+SPEAK_THEN_ACT_TYPES = frozenset({"self_termination", "restart_application", "scheduled_command"})
+
+
+def command_is_result_dependent(command: Any) -> bool:
+    """True when the spoken reply depends on the command's output."""
+    if not isinstance(command, dict):
+        return False
+    params = command.get("params") or {}
+    if not isinstance(params, dict):
+        return False
+    action = str(params.get("action") or "").lower()
+    if (command.get("type") == "media_control" and str(params.get("target") or "").lower() == "jellyfin"
+            and action.startswith("play")):
+        # Jellyfin chooses the title/episode at run time ("Resuming Friends S3 E12").
+        return True
+    return action in RESULT_DEPENDENT_ACTIONS.get(str(command.get("type")), frozenset())
+
+
+def command_must_finish_speech_first(command: Any) -> bool:
+    """True when the command must not run until the reply has been spoken."""
+    if not isinstance(command, dict):
+        return False
+    kind = command.get("type")
+    if kind in SPEAK_THEN_ACT_TYPES:
+        return True
+    params = command.get("params") or {}
+    action = str(params.get("action") or "").lower() if isinstance(params, dict) else ""
+    return kind == "system_command" and action in SPEAK_THEN_ACT_SYSTEM_ACTIONS
+
+
+def plan_can_speak_first(
+    commands: List[Dict[str, Any]],
+    *,
+    intent: str,
+    response_text: str,
+    expecting_followup: bool,
+    needs_context: Any,
+) -> bool:
+    """Whether the planned reply may be spoken while the commands execute."""
+    if not commands or needs_context or expecting_followup:
+        return False
+    if intent == "question" or (response_text or "").rstrip().endswith("?"):
+        return False
+    return not any(command_is_result_dependent(command) for command in commands)
+
+
+def mood_for_reply(intent: str, text: str, *, failed: bool = False) -> str:
+    """Mood used to pick fitting expression tags (see speech.expression.infer_mood)."""
+    return infer_mood(text, intent=intent, failed=failed)
 
 
 class AidenAssistant:
@@ -802,24 +901,24 @@ class AidenAssistant:
                 if error == "timeout":
                     logger.info("No follow-up response - timeout")
                     await self.context_manager.refresh_pending_clarification_grace()
-                    retry_prompt = "I did not catch that. Please repeat briefly."
+                    retry_prompt = "Sorry, I missed that. Could you say it again?"
                     try:
                         context = await self.context_manager.get_context()
                         if context.get("pending_clarification"):
                             pending_slots = context.get("pending_slots") or []
                             if "app_name" in pending_slots:
-                                retry_prompt = "I did not catch that. You can just say the app name."
+                                retry_prompt = "Sorry, I missed that. Which app?"
                             elif "process_name" in pending_slots:
-                                retry_prompt = "I did not catch that. You can just say the process name."
+                                retry_prompt = "Sorry, I missed that. Which one should I close?"
                             elif "song_name" in pending_slots:
-                                retry_prompt = "I did not catch that. You can just say the song name."
+                                retry_prompt = "Sorry, I missed that. Which song?"
                             elif "device_name" in pending_slots:
-                                retry_prompt = "I did not catch that. You can just say the device name."
+                                retry_prompt = "Sorry, I missed that. Which device?"
                             else:
-                                retry_prompt = "I did not catch that. You can answer briefly."
+                                retry_prompt = "Sorry, I missed that. Could you say it again?"
                     except Exception:
                         pass
-                    await self.tts.speak(retry_prompt)
+                    await self._say(retry_prompt, "question")
                 else:
                     logger.warning(f"STT failed during auto-listen: {error}")
                     await self.context_manager.refresh_pending_clarification_grace()
@@ -851,6 +950,51 @@ class AidenAssistant:
         except Exception as e:
             logger.error(f"Error during auto-listen: {e}", exc_info=True)
     
+    async def _say(self, text: str, mood: str = "neutral", source: str = "local") -> None:
+        """Speak a code-generated sentence with generated expression (TTS only)."""
+        await self.tts.speak(expressionize(text, mood), source=source)
+
+    def _spoken_reply(self, text: str, raw_response: str, tone: Optional[str], *, mood: str) -> str:
+        """TTS version of a reply. Display text stays clean; only this carries tags.
+
+        The brain's own tagged wording is kept when the reply was not changed by
+        code; anything code rewrote (failures, overrides) gets expressionize().
+        """
+        unchanged = strip_expression(raw_response) == text
+        if unchanged:
+            # The brain's own wording and tags, corrected by the safety net
+            # (missing tone/tags, tags that do not fit the mood).
+            return ensure_expression(raw_response, tone, mood)
+        return expressionize(text, mood)
+
+    async def _broadcast_assistant_message(self, text: str, source: str, client_message_id: Optional[str]) -> None:
+        try:
+            from src.utils.websocket_broadcast import broadcast_message
+            await broadcast_message("message", {
+                "role": "assistant",
+                "source": source,
+                "client_message_id": client_message_id,
+                "content": strip_expression(text),
+                "timestamp": __import__('datetime').datetime.now().isoformat(),
+            })
+        except Exception:
+            pass
+
+    async def _execute_while_speaking(self, commands: List[Dict[str, Any]], speech_task: "asyncio.Task") -> List[Dict[str, Any]]:
+        """Run commands while the reply is spoken; hold back cut-off actions."""
+        deferred = [c for c in commands if command_must_finish_speech_first(c)]
+        deferred_ids = {id(c) for c in deferred}
+        immediate = [c for c in commands if id(c) not in deferred_ids]
+        results: List[Dict[str, Any]] = []
+        if immediate:
+            results.extend(await self.executor.execute_multiple(immediate))
+        if deferred:
+            await asyncio.shield(speech_task)
+            if getattr(self, "tts", None) is not None:
+                await self._wait_for_voice_output()
+            results.extend(await self.executor.execute_multiple(deferred))
+        return results
+
     async def _speak_async(self, text: str, wait: bool = False, source: str = "local"):
         """
         Wrapper to speak asynchronously without blocking - streams by sentence
@@ -872,6 +1016,11 @@ class AidenAssistant:
             
             if not sentences:
                 return
+
+            if getattr(self.tts, "provider", "") == "gemini":
+                # Gemini streams the whole reply in one request, which keeps
+                # prosody and expression consistent across sentences.
+                sentences = [text.strip()]
 
             # By queuing sentences individually, Aiden begins playing the first
             # sentence instantly while the rest are fetched in the background.
@@ -1073,6 +1222,9 @@ class AidenAssistant:
 
         if command == "cancel_timer":
             return "I couldn't cancel the timer."
+
+        if command == "update_timer":
+            return "I couldn't change that timer."
 
         if command == "shell_command":
             return "I couldn't run that command."
@@ -1354,7 +1506,7 @@ class AidenAssistant:
                     logger.info("Ignoring cue/noise recognition; returning to standby")
                 else:
                     logger.warning(f"STT failed: {error}")
-                    await self.tts.speak("Sorry, I didn't catch that.", source=source)
+                    await self._say("Sorry, I didn't catch that.", "apology", source=source)
                 return
             
             if not user_text:
@@ -1393,7 +1545,7 @@ class AidenAssistant:
             logger.info("Voice activation cancelled by user")
         except Exception as e:
             logger.error(f"Error handling voice activation: {e}", exc_info=True)
-            await self.tts.speak("Sorry, something went wrong.", source=source)
+            await self._say("Sorry, something went wrong.", "apology", source=source)
             # Broadcast idle status on error
             await broadcast_voice_status("idle", speaking=False, active=False, source=source)
         finally:
@@ -1652,7 +1804,7 @@ class AidenAssistant:
                     logger.error(f"Empty response from {self.settings.app.llm_provider.upper()} AI (direct)")
                     response_text = "Sorry, I couldn't process that."
                     if source != "web_text":
-                        await self.tts.speak(response_text, source=source)
+                        await self._say(response_text, "apology", source=source)
                     return response_text
                 needs_context = []
             else:
@@ -1665,7 +1817,7 @@ class AidenAssistant:
                     logger.error(f"Empty response from {self.settings.app.llm_provider.upper()} AI (Pass 1)")
                     response_text = "Sorry, I couldn't process that."
                     if source != "web_text":
-                        await self.tts.speak(response_text, source=source)
+                        await self._say(response_text, "apology", source=source)
                     return response_text
 
                 needs_context = ai_response_pass1.get("needs_context", [])
@@ -1696,7 +1848,7 @@ class AidenAssistant:
             if self._is_unhelpful_question_response(ai_response):
                 logger.warning(
                     "Unhelpful/refusal response detected ('%s'). Re-prompting AI for direct knowledge answer...",
-                    ai_response.get("response")
+                    strip_expression(str(ai_response.get("response") or ""))
                 )
                 retry_messages = await self.context_manager.build_messages(
                     user_text + " (Answer directly with factual information or plot details. If uncertain, emit a shell_command with Google Search.)",
@@ -1705,7 +1857,7 @@ class AidenAssistant:
                 )
                 retry_ai_response = await llm.chat(retry_messages)
                 if retry_ai_response and not self._is_unhelpful_question_response(retry_ai_response):
-                    logger.info("Successfully recovered direct response on retry: %s", retry_ai_response.get("response"))
+                    logger.info("Successfully recovered direct response on retry: %s", strip_expression(str(retry_ai_response.get("response") or "")))
                     ai_response = retry_ai_response
                 else:
                     # Step 2: If LLM still fails to answer, dynamically fall back to opening Google Search
@@ -1725,7 +1877,11 @@ class AidenAssistant:
                         "Treat an obvious speech-to-text spelling error in a provider name as that provider. "
                         "If a title and provider are clear, emit the playback command rather than a capability disclaimer. "
                         "Set expecting_followup only when a required detail is genuinely missing. "
-                        "Do not claim an action succeeded or failed; the application will report the tool result."
+                        "Do not claim an action succeeded or failed; the application will report the tool result. "
+                        "Verify exact action names and target support against the supported command list. "
+                        "Never invent actions or substitute a shell command to bypass a rejected action. "
+                        "Validation errors in the previous plan: "
+                        + " ".join(plan_action_errors(ai_response.get("commands", [])))
                     ),
                 })
                 repaired_response = await llm.chat(repair_messages)
@@ -1769,9 +1925,14 @@ class AidenAssistant:
             # Parse AI response
             intent = ai_response.get("intent", "unknown")
             raw_commands = ai_response.get("commands", [])
+            action_errors = plan_action_errors(raw_commands)
             commands = _validated_ai_commands(raw_commands)
             commands = _repair_youtube_search_request(user_text, commands)
-            response_text = str(ai_response.get("response") or "Done.")
+            # The brain may add <tags> and a "tone". Everything user-visible uses
+            # the clean text; only TTS receives the tagged version.
+            raw_response = str(ai_response.get("response") or "Done.")
+            response_text = strip_expression(raw_response) or "Done."
+            tone = parse_tone(ai_response.get("tone"), raw_response)
             update_context = ai_response.get("update_context", True)
             if isinstance(raw_commands, list) and len(commands) < len(raw_commands):
                 logger.warning("Rejected %d incomplete AI command(s)", len(raw_commands) - len(commands))
@@ -1795,6 +1956,14 @@ class AidenAssistant:
                 commands = contextual_commands
                 response_text = "I'll control the current player."
                 ai_response["expecting_followup"] = False
+
+            if action_errors:
+                # Reject the whole plan: a valid sibling must not turn a
+                # partially invalid multi-step request into partial execution.
+                logger.warning("Blocked invalid AI action plan after repair: %s", action_errors)
+                commands = []
+                response_text = "I couldn't verify a supported way to do that, so I didn't run it."
+                ai_response["expecting_followup"] = False
             
             logger.info(f"AI INTENT: {intent}")
             logger.info(f"AI COMMANDS: {len(commands)}")
@@ -1803,6 +1972,8 @@ class AidenAssistant:
                         (time.perf_counter() - plan_started_at) * 1000)
 
             expecting_followup = ai_response.get("expecting_followup", False)
+            spoke_first = False
+            had_failure = False
 
             # A follow-up question can coexist with an executable command
             # (e.g. "open Chrome, and what else?"). Do not discard the command.
@@ -1818,7 +1989,23 @@ class AidenAssistant:
                 except Exception as e:
                     logger.error(f"Failed to broadcast actions: {e}")
 
-                execution_results = await self.executor.execute_multiple(commands)
+                # The plan is validated at this point (invalid/unrequested actions
+                # were already removed), so it is safe to speak it now.
+                speech_task = None
+                if source != "web_text" and plan_can_speak_first(
+                    commands, intent=intent, response_text=response_text,
+                    expecting_followup=bool(expecting_followup), needs_context=needs_context,
+                ):
+                    spoke_first = True
+                    spoken = self._spoken_reply(
+                        response_text, raw_response, tone, mood=mood_for_reply(intent, response_text))
+                    speech_task = asyncio.create_task(self._speak_async(spoken, source=source))
+                    await asyncio.sleep(0)
+                    await self._broadcast_assistant_message(response_text, source, client_message_id)
+                    execution_results = await self._execute_while_speaking(commands, speech_task)
+                else:
+                    execution_results = await self.executor.execute_multiple(commands)
+                had_failure = any(not result.get("success", False) for result in execution_results)
                 for result in execution_results:
                     if not result.get("success", False):
                         logger.warning(
@@ -1830,11 +2017,19 @@ class AidenAssistant:
 
                 if len(execution_results) > 1 and any(not result.get("success") for result in execution_results):
                     response_text = await self._localized_failure_reply(
-                        llm, user_text, str(ai_response.get("response") or ""),
+                        llm, user_text, strip_expression(str(ai_response.get("response") or "")),
                         execution_results, response_text,
                     )
 
-                if len(execution_results) == 1 and execution_results[0].get("success"):
+                if spoke_first:
+                    if had_failure:
+                        # Queue the failure behind the reply already being spoken.
+                        await speech_task
+                        await self._broadcast_assistant_message(response_text, source, None)
+                        await self._speak_async(expressionize(response_text, "failure"), source=source)
+                    # On success nothing more is spoken or broadcast; response_text
+                    # stays the verified outcome for history and the return value.
+                elif len(execution_results) == 1 and execution_results[0].get("success"):
                     fan_result = execution_results[0]
                     if fan_result.get("command") == "fan_control" and fan_result.get("response_data"):
                         deterministic_fan_response = build_fan_spoken_response(fan_result["response_data"])
@@ -1844,26 +2039,23 @@ class AidenAssistant:
             # Present the verified outcome once, after the action has run.
             ai_response["commands"] = commands
             ai_response["response"] = response_text
-            try:
-                from src.utils.websocket_broadcast import broadcast_message
-                await broadcast_message("message", {
-                    "role": "assistant",
-                    "source": source,
-                    "client_message_id": client_message_id,
-                    "content": response_text,
-                    "timestamp": __import__('datetime').datetime.now().isoformat(),
-                })
-            except Exception:
-                pass
+            if not spoke_first:
+                await self._broadcast_assistant_message(response_text, source, client_message_id)
 
-            if source != "web_text":
+            if source != "web_text" and not spoke_first:
+                spoken = self._spoken_reply(
+                    response_text, raw_response, tone,
+                    mood=mood_for_reply(intent, response_text, failed=had_failure))
                 if commands or expecting_followup:
-                    await self._speak_async(response_text, source=source)
+                    await self._speak_async(spoken, source=source)
                 else:
-                    asyncio.create_task(self._speak_async(response_text, source=source))
+                    asyncio.create_task(self._speak_async(spoken, source=source))
             
             # Update context if needed
             if update_context:
+                # Remember the validated actions and actual reply, so a
+                # rejected plan cannot teach later turns a false capability.
+                ai_response = {**ai_response, "commands": commands, "response": response_text}
                 context_started_at = time.perf_counter()
                 await self.context_manager.update_context(
                     user_message=user_text,
@@ -1891,22 +2083,22 @@ class AidenAssistant:
             raise
         except Exception as e:
             logger.error(f"Error processing message: {e}", exc_info=True)
-            response_text = "Sorry, I encountered an error."
+            response_text = "Sorry, something went wrong on my end."
             if source != "web_text":
-                await self.tts.speak(response_text, source=source)
+                await self._say(response_text, "apology", source=source)
             return response_text
-    
+
     async def greet_user(self):
         """Greet the user on startup"""
         try:
-            greeting = f"Hello {self.user_name}, Aiden is ready!"
+            greeting = startup_greeting(self.user_name)
             logger.info(f"GREETING: {greeting}")
             
             # Play startup sound
             await self.tts.play_sound("startup")
             
             # Speak greeting
-            await self.tts.speak(greeting)
+            await self.tts.speak(expressionize(greeting, "greeting"))
             
         except Exception as e:
             logger.error(f"Error greeting user: {e}")

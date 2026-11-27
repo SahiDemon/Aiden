@@ -100,3 +100,10 @@ overlay/dist-electron/
 tools/*.exe
 tools/ClickMonitorDDC.xml
 process_context.json
+
+# Receptionist call data must stay local even if a different storage folder is used.
+receptionist-data/
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm

@@ -1,7 +1,9 @@
 """
 Text-to-Speech (TTS) System with Caching
 Migrated and enhanced from original voice_system.py
-Supports multiple TTS providers: Edge TTS, Google Chirp 3 HD, and offline pyttsx3
+Supports multiple TTS providers: Gemini TTS (streaming, expressive), Edge TTS,
+Google Chirp 3 HD, and offline pyttsx3. Edge/offline double as the automatic
+fallback when Gemini fails.
 """
 import asyncio
 import hashlib
@@ -25,6 +27,9 @@ from src.utils.config import get_settings
 from src.utils.logger import get_logger
 from src.utils.paths import resource_path
 from src.speech.audio_cues import ACTIVATION_TONE_HZ
+from src.speech.expression import api_text, build_styled_text, sanitize_for_tts, strip_expression
+from src.speech.voices import edge_rate_string
+from src.speech import gemini_tts
 
 logger = get_logger(__name__)
 
@@ -88,6 +93,16 @@ class TTSEngine:
         self.google_credentials_path = self.settings.speech.google_tts_credentials_path
         self.google_client = None
         
+        # Gemini TTS settings (keys are shared with the Gemini brain settings)
+        speech = self.settings.speech
+        self.gemini_model = speech.gemini_tts_model
+        self.gemini_voice = speech.gemini_tts_voice
+        self.gemini_style = speech.gemini_tts_style
+        self.gemini_style_enabled = bool(getattr(speech, "gemini_tts_style_enabled", True))
+        self.gemini_jitter_ms = speech.gemini_tts_jitter_ms
+        self._gemini_client = None
+        self._stream_channel = None
+
         # Initialize Google TTS client if provider is google
         if self.provider == "google":
             self._init_google_client()
@@ -99,7 +114,11 @@ class TTSEngine:
         # Start queue processor
         asyncio.create_task(self._process_queue())
         
-        logger.info(f"TTS Engine initialized: provider={self.provider}, voice={self.voice_id if self.provider == 'edge' else self.google_voice}")
+        if self.provider == "gemini" and not gemini_tts.collect_api_keys(self.settings.gemini):
+            logger.warning("TTS provider is gemini but no Gemini API key is configured; "
+                           "speech will use the Edge/offline fallback.")
+        active_voice = {"gemini": self.gemini_voice, "google": self.google_voice}.get(self.provider, self.voice_id)
+        logger.info(f"TTS Engine initialized: provider={self.provider}, voice={active_voice}")
 
         # Pre-load commonly used sound effects for zero-latency playback
         self._preloaded_sounds: dict[str, pygame.mixer.Sound] = {}
@@ -218,12 +237,20 @@ class TTSEngine:
                     if task_type == "speak":
                         playback_generation = getattr(self, "_speech_generation", 0)
                         audio_data = task.get("data")
+                        stream = task.get("stream")
                         text = task.get("text")
                         self._active_speech_requested_at = task.get("requested_at")
                         
                         from src.speech.playback_events import register_playback, wait_for_playback
                         source = task.get("source", "local")
-                        playback = register_playback(text or "", self._timings_for(audio_data), source)
+                        if stream is not None:
+                            # Gemini gives no word timings and the audio is still
+                            # arriving: estimate from the text length up front.
+                            words = gemini_tts.estimate_word_timings(
+                                text or "", gemini_tts.estimate_duration_seconds(text or ""))
+                        else:
+                            words = self._timings_for(audio_data)
+                        playback = register_playback(text or "", words, source)
                         self._active_playback = playback
 
                         # Broadcast speaking status
@@ -235,9 +262,12 @@ class TTSEngine:
                         if text:
                             await broadcast_message("assistant_speaking", playback)
 
-                        if playback_generation != getattr(self, "_speech_generation", 0):
+                        if playback_generation != getattr(self, "_speech_generation", 0) or (
+                                stream is not None and stream.generation != playback_generation):
                             from src.speech.playback_events import cancel_playback
                             cancel_playback(playback["speech_id"])
+                            if stream is not None:
+                                stream.cancel()
                             if source == "web":
                                 await wait_for_playback(playback["speech_id"])
                             continue
@@ -246,7 +276,10 @@ class TTSEngine:
                         try:
                             # Play
                             source = task.get("source", "local")
-                            await self._play_audio_data(audio_data, source=source)
+                            if stream is not None:
+                                await self._play_gemini_stream(stream, task, source)
+                            else:
+                                await self._play_audio_data(audio_data, source=source)
                             if source == "web":
                                 await wait_for_playback(playback["speech_id"])
                         finally:
@@ -273,19 +306,31 @@ class TTSEngine:
             except Exception as e:
                 logger.error(f"Error in TTS queue processor: {e}")
     
-    async def speak(self, text: str, source: str = "local"):
+    async def speak(self, text: str, source: str = "local", tone: Optional[str] = None):
         """
         Convert text to speech and play it
         Uses Redis cache for common phrases
-        
+
         Args:
-            text: Text to speak
+            text: Text to speak. For Gemini it may carry a leading ``[style]``
+                and inline ``<tags>``; other providers speak the stripped text.
             source: Source of the request (e.g., 'local', 'web')
+            tone: Optional short mood phrase used as the Gemini style.
         """
         if not text or source == "web_text":
             return
 
         generation = getattr(self, "_speech_generation", 0)
+
+        if getattr(self, "provider", "") == "gemini":
+            if strip_expression(text):
+                await self._speak_gemini(text, source, tone, generation)
+            return
+
+        # Non-Gemini providers read plain text only.
+        text = strip_expression(sanitize_for_tts(text))
+        if not text:
+            return
 
         try:
             requested_at = time.perf_counter()
@@ -371,11 +416,261 @@ class TTSEngine:
             from src.utils.websocket_broadcast import broadcast_voice_status
             await broadcast_voice_status("idle", speaking=False, source=source)
     
-    async def _get_cached_audio(self, text: str) -> Optional[bytes]:
+    # ------------------------------------------------------------------
+    # Gemini TTS
+    # ------------------------------------------------------------------
+
+    def _get_gemini_client(self) -> "gemini_tts.GeminiTTSClient":
+        client = getattr(self, "_gemini_client", None)
+        if client is None:
+            keys = gemini_tts.collect_api_keys(self.settings.gemini)
+            client = gemini_tts.GeminiTTSClient(keys, self.gemini_model, self.gemini_voice)
+            self._gemini_client = client
+        return client
+
+    def _gemini_style_and_body(self, text: str, tone: Optional[str]) -> tuple:
+        return build_styled_text(text, tone, getattr(self, "gemini_style", "") or "")
+
+    async def _speak_gemini(self, text: str, source: str, tone: Optional[str], generation: int):
+        requested_at = time.perf_counter()
+        style, body = self._gemini_style_and_body(text, tone)
+        clean = strip_expression(body)
+        logger.info("TTS: Speaking (gemini): '%s...'", clean[:50])
+        prompt = api_text(style, body, enabled=getattr(self, "gemini_style_enabled", True))
+        # Short lines are sent without a style bracket, so the style must not split their cache entries.
+        key_style = style if prompt != body.strip() else ""
+        try:
+            cached = await self._get_cached_audio(body, key_style)
+            if generation != getattr(self, "_speech_generation", 0):
+                return
+            if cached:
+                if not self._timings_for(cached):
+                    self._remember_timings(cached, gemini_tts.estimate_word_timings(
+                        clean, gemini_tts.wav_duration_seconds(cached)))
+                await self.audio_queue.put({"type": "speak", "data": cached, "text": clean,
+                                            "source": source, "requested_at": requested_at})
+                return
+
+            if source != "web":
+                # Local playback streams: the request starts now and the player
+                # begins as soon as the first chunk arrives.
+                try:
+                    client = self._get_gemini_client()
+                except Exception as exc:  # e.g. no API key configured
+                    logger.warning("TTS: Gemini unavailable (%s); falling back to Edge/offline", exc)
+                    client = None
+
+                async def _store(pcm: bytes, _body=body, _style=key_style, _clean=clean):
+                    wav = gemini_tts.pcm_to_wav(pcm)
+                    self._remember_timings(wav, gemini_tts.estimate_word_timings(
+                        _clean, gemini_tts.pcm_duration_seconds(len(pcm))))
+                    await self._cache_audio(_body, wav, _style)
+
+                if client is not None:
+                    stream = gemini_tts.GeminiSpeechStream(
+                        client, prompt, generation=generation, on_complete=_store)
+                    await self.audio_queue.put({
+                        "type": "speak", "stream": stream, "text": clean, "fallback_text": clean,
+                        "source": source, "requested_at": requested_at,
+                    })
+                    return
+                audio = await self._fallback_speech(clean)
+                if generation != getattr(self, "_speech_generation", 0):
+                    return
+                if not audio:
+                    raise ValueError("TTS generation failed (Gemini unavailable, Edge and offline failed)")
+                await self.audio_queue.put({"type": "speak", "data": audio, "text": clean,
+                                            "source": source, "requested_at": requested_at})
+                return
+
+            # Web clients need the whole clip before it can be sent.
+            try:
+                pcm = await self._get_gemini_client().generate_pcm(prompt)
+                audio = gemini_tts.pcm_to_wav(pcm)
+                self._remember_timings(audio, gemini_tts.estimate_word_timings(
+                    clean, gemini_tts.pcm_duration_seconds(len(pcm))))
+                cache_it = True
+            except Exception as exc:
+                if generation != getattr(self, "_speech_generation", 0):
+                    return
+                logger.warning("TTS: Gemini failed (%s); falling back to Edge/offline", exc)
+                audio = await self._fallback_speech(clean)
+                cache_it = False
+            if generation != getattr(self, "_speech_generation", 0):
+                return
+            if not audio:
+                raise ValueError("TTS generation failed (Gemini, Edge and offline)")
+            await self.audio_queue.put({"type": "speak", "data": audio, "text": clean,
+                                        "source": source, "requested_at": requested_at})
+            if cache_it:
+                await self._cache_audio(body, audio, key_style)
+        except Exception as e:
+            logger.error(f"TTS error: {e}")
+            print(f"[TTS ERROR]: {clean}")
+            from src.utils.websocket_broadcast import broadcast_voice_status
+            await broadcast_voice_status("idle", speaking=False, source=source)
+
+    async def _fallback_speech(self, clean: str) -> Optional[bytes]:
+        """Edge first, then offline pyttsx3. Used only when Gemini fails."""
+        try:
+            return await self._generate_speech(clean)
+        except Exception as exc:
+            logger.warning("TTS: Edge fallback failed (%s); using offline TTS", exc)
+        return await self._generate_offline_speech(clean)
+
+    def _stream_audio_setup(self):
+        """Reserve one mixer channel for streamed speech; returns (channel, rate, channels)."""
+        rate, _fmt, channels = pygame.mixer.get_init()
+        channel = getattr(self, "_stream_channel", None)
+        if channel is None:
+            from src.utils.audio_lock import AUDIO_DEVICE_LOCK
+            with AUDIO_DEVICE_LOCK:
+                pygame.mixer.set_reserved(1)
+                channel = pygame.mixer.Channel(0)
+            self._stream_channel = channel
+        return channel, rate, channels
+
+    def _stop_stream_channel(self):
+        channel = getattr(self, "_stream_channel", None)
+        if channel is None:
+            return
+        from src.utils.audio_lock import AUDIO_DEVICE_LOCK
+        with AUDIO_DEVICE_LOCK:
+            with suppress(Exception):
+                channel.stop()
+
+    async def _mirror_stream_audio(self, stream, playback: dict, generation: int):
+        """Send the finished clip to dashboard clients, like the cached path does."""
+        try:
+            await stream.wait()
+            if not stream.completed or generation != getattr(self, "_speech_generation", 0):
+                return
+            import base64
+            from src.api.server import broadcast_update
+            wav = gemini_tts.pcm_to_wav(bytes(stream.pcm))
+            audio_b64 = base64.b64encode(wav).decode("utf-8")
+            await broadcast_update("tts_audio", {"audio_uri": f"data:audio/wav;base64,{audio_b64}", **playback})
+        except Exception as exc:
+            logger.debug("Could not mirror streamed TTS audio to the dashboard: %s", exc)
+
+    async def _play_gemini_stream(self, stream, task: dict, source: str):
+        """Play PCM chunks as they arrive (jitter buffer, then gapless queueing)."""
+        generation = stream.generation
+        clean = task.get("fallback_text") or task.get("text") or ""
+        self._active_stream = stream
+
+        def interrupted() -> bool:
+            return generation != getattr(self, "_speech_generation", 0)
+
+        played = False
+        try:
+            if not _ensure_mixer():
+                logger.error("Pygame not available for streamed playback; draining stream")
+                async for _ in stream.chunks():
+                    pass
+            else:
+                from src.utils.audio_lock import AUDIO_DEVICE_LOCK
+                from src.utils.websocket_broadcast import broadcast_message
+                playback = dict(getattr(self, "_active_playback", {}) or {})
+                mirror = asyncio.create_task(self._mirror_stream_audio(stream, playback, generation))
+                self._bg_tasks = getattr(self, "_bg_tasks", set())
+                self._bg_tasks.add(mirror)
+                mirror.add_done_callback(self._bg_tasks.discard)
+                channel, rate, channels = self._stream_audio_setup()
+                jitter_bytes = int(gemini_tts.PCM_SAMPLE_RATE * gemini_tts.PCM_SAMPLE_WIDTH
+                                   * max(0, getattr(self, "gemini_jitter_ms", 200)) / 1000)
+                max_join_bytes = int(gemini_tts.PCM_SAMPLE_RATE * gemini_tts.PCM_SAMPLE_WIDTH * 0.4)
+                buffered = bytearray()
+                started_at = None
+                last_progress = 0.0
+
+                async def progress():
+                    nonlocal last_progress
+                    now = time.perf_counter()
+                    if started_at is None or now - last_progress < 0.05:
+                        return
+                    last_progress = now
+                    await broadcast_message("tts_progress", {
+                        "speech_id": playback.get("speech_id"),
+                        "source": source, "position": now - started_at, "state": "progress",
+                    })
+
+                async def emit(pcm: bytes):
+                    nonlocal started_at
+                    while True:
+                        if interrupted():
+                            return False
+                        with AUDIO_DEVICE_LOCK:
+                            # Re-check under the lock: a stop may have landed meanwhile.
+                            if interrupted():
+                                return False
+                            busy = channel.get_busy()
+                            if not busy or channel.get_queue() is None:
+                                # Chunks that piled up while the slot was busy (e.g. after an
+                                # event-loop stall) are joined into one sound, so the mixer
+                                # queue stays ahead instead of gapping on tiny sounds.
+                                joined = pcm + stream.take_pending(max_join_bytes - len(pcm))
+                                sound = pygame.sndarray.make_sound(
+                                    np.ascontiguousarray(gemini_tts.pcm_to_mixer_array(joined, rate, channels)))
+                                if busy:
+                                    channel.queue(sound)
+                                else:
+                                    channel.play(sound)
+                                break
+                        await progress()
+                        await asyncio.sleep(0.01)
+                    if started_at is None:
+                        started_at = time.perf_counter()
+                        requested_at = getattr(self, "_active_speech_requested_at", None)
+                        if requested_at is not None:
+                            logger.info("[TIMING] TTS first local playback: %.0f ms | provider=gemini",
+                                        (time.perf_counter() - requested_at) * 1000)
+                    return True
+
+                try:
+                    async for pcm in stream.chunks():
+                        if interrupted():
+                            break
+                        if started_at is None:
+                            buffered.extend(pcm)
+                            if len(buffered) < jitter_bytes:
+                                continue
+                            pcm, buffered = bytes(buffered), bytearray()
+                        if not await emit(pcm):
+                            break
+                        played = True
+                        await progress()
+                    if buffered and not interrupted():
+                        played = await emit(bytes(buffered)) or played
+                    # Wait for the tail to finish, reporting progress like file playback.
+                    while not interrupted() and started_at is not None and channel.get_busy():
+                        await progress()
+                        await asyncio.sleep(0.02)
+                finally:
+                    if interrupted():
+                        self._stop_stream_channel()
+                        stream.cancel()
+        finally:
+            if getattr(self, "_active_stream", None) is stream:
+                self._active_stream = None
+
+        if interrupted():
+            return
+        if stream.error is not None and not played:
+            logger.warning("TTS: Gemini failed (%s); falling back to Edge/offline", stream.error)
+            audio = await self._fallback_speech(clean)
+            if audio and not interrupted():
+                await self._play_audio_data(audio, source=source)
+        elif stream.error is not None:
+            logger.warning("TTS: Gemini stream ended early (%s); partial speech played", stream.error)
+        elif stream.first_audio_ms is not None:
+            logger.info("[TIMING] Gemini TTS first audio: %.0f ms", stream.first_audio_ms)
+
+    async def _get_cached_audio(self, text: str, style: str = "") -> Optional[bytes]:
         """Get cached audio with proper error handling"""
         try:
             redis = await get_redis_client()
-            audio = await redis.get_tts_audio(self._cache_key(text))
+            audio = await redis.get_tts_audio(self._cache_key(text, style))
             if audio:
                 key = "tts:words:" + hashlib.sha256(audio).hexdigest()
                 raw = await redis.get(key)
@@ -401,11 +696,11 @@ class TTSEngine:
             logger.debug(f"Cache read failed (non-critical): {e}")
             return None
     
-    async def _cache_audio(self, text: str, audio_data: bytes):
+    async def _cache_audio(self, text: str, audio_data: bytes, style: str = ""):
         """Cache audio in background with error handling"""
         try:
             redis = await get_redis_client()
-            await redis.cache_tts_audio(self._cache_key(text), audio_data)
+            await redis.cache_tts_audio(self._cache_key(text, style), audio_data)
             words = self._timings_for(audio_data)
             if words:
                 await redis.set("tts:words:" + hashlib.sha256(audio_data).hexdigest(),
@@ -414,8 +709,12 @@ class TTSEngine:
         except Exception as e:
             logger.debug(f"Cache write failed (non-critical): {e}")
     
-    def _cache_key(self, text: str) -> str:
-        if self.provider == "edge":
+    def _cache_key(self, text: str, style: str = "") -> str:
+        if self.provider == "gemini":
+            # Style and tagged text change the rendered audio, so both are keyed.
+            identity = [self.provider, getattr(self, "gemini_voice", ""),
+                        getattr(self, "gemini_model", ""), style]
+        elif self.provider == "edge":
             identity = [self.provider, getattr(self, "voice_id", ""), self._edge_rate()]
         elif self.provider == "google":
             identity = [self.provider, getattr(self, "google_voice", ""),
@@ -426,8 +725,7 @@ class TTSEngine:
         return f"tts:v2:{digest}"
 
     def _edge_rate(self) -> str:
-        rate = getattr(self, "rate", 1)
-        return "+25%" if rate > 1.2 else "+5%" if rate < 0.8 else "+15%"
+        return edge_rate_string(getattr(self, "rate", 1))
 
     def _remember_timings(self, audio: bytes, words: list):
         if not hasattr(self, "_word_timings"):
@@ -439,6 +737,8 @@ class TTSEngine:
             self._word_timings.popitem(last=False)
 
     def _timings_for(self, audio: bytes) -> list:
+        if not audio:
+            return []
         return getattr(self, "_word_timings", {}).get(hashlib.sha256(audio).hexdigest(), [])
 
     async def _generate_speech(self, text: str) -> bytes:
@@ -798,9 +1098,12 @@ class TTSEngine:
                 except Exception as e:
                     logger.debug(f"TTS: Error stopping music: {e}")
 
+        self._stop_stream_channel()
         while not self.audio_queue.empty():
             try:
-                self.audio_queue.get_nowait()
+                dropped = self.audio_queue.get_nowait()
+                if isinstance(dropped, dict) and dropped.get("stream") is not None:
+                    dropped["stream"].cancel()
                 self.audio_queue.task_done()
             except asyncio.QueueEmpty:
                 break
@@ -812,9 +1115,14 @@ class TTSEngine:
         self._speech_generation = getattr(self, "_speech_generation", 0) + 1
         from src.speech.playback_events import cancel_playback
         cancel_playback(getattr(self, "_active_playback", {}).get("speech_id", ""))
+        # Abort the in-flight Gemini request so playback ends and is_processing resets.
+        active_stream = getattr(self, "_active_stream", None)
+        if active_stream is not None:
+            active_stream.cancel_threadsafe()
         if not _ensure_mixer():
             return
 
+        self._stop_stream_channel()
         from src.utils.audio_lock import AUDIO_DEVICE_LOCK
         with AUDIO_DEVICE_LOCK:
             try:

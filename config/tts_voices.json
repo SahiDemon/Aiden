@@ -1,0 +1,244 @@
+{
+  "_comment": "Edit freely. See docs/speech-voices.md. gemini.voices non-empty = THE list shown in Settings > Speech. Empty list = fetch English voices from the Gemini voice library (cached 1 hour), then fall back to a built-in list. The file is re-read automatically when it changes; no restart needed.",
+  "gemini": {
+    "language_codes": [
+      "en-US"
+    ],
+    "models": [
+      {
+        "id": "gemini-3.8-flash-lite-tts",
+        "label": "Flash Lite TTS",
+        "note": "Fast, cheaper"
+      },
+      {
+        "id": "gemini-3.8-flash-tts",
+        "label": "Flash TTS",
+        "note": "Richer, slower"
+      },
+      {
+        "id": "gemini-3.1-flash-tts-preview",
+        "label": "3.1 Flash TTS (preview)",
+        "note": "Previous generation"
+      }
+    ],
+    "voices": [
+      {
+        "id": "Fola",
+        "name": "Fola",
+        "gender": "female",
+        "accent": "Northwest",
+        "note": "Clear, friendly and conversational (customer-support style)"
+      },
+      {
+        "id": "Sulafat",
+        "name": "Sulafat",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Warm, inviting, comforting"
+      },
+      {
+        "id": "Achird",
+        "name": "Achird",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Friendly, approachable, warm"
+      },
+      {
+        "id": "Aoede",
+        "name": "Aoede",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Breezy, light, relaxed"
+      },
+      {
+        "id": "Puck",
+        "name": "Puck",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Upbeat, energetic, cheerful"
+      },
+      {
+        "id": "Kore",
+        "name": "Kore",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Firm, direct, authoritative"
+      },
+      {
+        "id": "Charon",
+        "name": "Charon",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Informative, steady"
+      },
+      {
+        "id": "Zephyr",
+        "name": "Zephyr",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Bright, positive, forward-looking"
+      },
+      {
+        "id": "Callirrhoe",
+        "name": "Callirrhoe",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Easy-going, relaxed, casual"
+      },
+      {
+        "id": "Autonoe",
+        "name": "Autonoe",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Bright, positive, enthusiastic"
+      },
+      {
+        "id": "Leda",
+        "name": "Leda",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Youthful, vibrant, energetic"
+      },
+      {
+        "id": "Laomedeia",
+        "name": "Laomedeia",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Upbeat, energetic, positive"
+      },
+      {
+        "id": "Achernar",
+        "name": "Achernar",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Soft, calm, soothing"
+      },
+      {
+        "id": "Vindemiatrix",
+        "name": "Vindemiatrix",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Gentle, mild, calming"
+      },
+      {
+        "id": "Despina",
+        "name": "Despina",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Smooth, mellow, polished"
+      },
+      {
+        "id": "Erinome",
+        "name": "Erinome",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Clear, articulate, precise"
+      },
+      {
+        "id": "Gacrux",
+        "name": "Gacrux",
+        "gender": "female",
+        "accent": "General American",
+        "note": "Mature, authoritative, professional"
+      },
+      {
+        "id": "Pulcherrima",
+        "name": "Pulcherrima",
+        "gender": "neutral",
+        "accent": "General American",
+        "note": "Forward, confident, direct"
+      },
+      {
+        "id": "Umbriel",
+        "name": "Umbriel",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Easy-going, laid-back, casual"
+      },
+      {
+        "id": "Zubenelgenubi",
+        "name": "Zubenelgenubi",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Casual, conversational, laid-back"
+      },
+      {
+        "id": "Iapetus",
+        "name": "Iapetus",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Clear, crisp, articulate"
+      },
+      {
+        "id": "Schedar",
+        "name": "Schedar",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Even, balanced, steady"
+      },
+      {
+        "id": "Algieba",
+        "name": "Algieba",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Smooth, relaxed, polished"
+      },
+      {
+        "id": "Orus",
+        "name": "Orus",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Firm, serious, no-nonsense"
+      },
+      {
+        "id": "Alnilam",
+        "name": "Alnilam",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Firm, direct, commanding"
+      },
+      {
+        "id": "Enceladus",
+        "name": "Enceladus",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Breathy, intimate, soft-spoken"
+      },
+      {
+        "id": "Algenib",
+        "name": "Algenib",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Gravelly, grounded, hard-hitting"
+      },
+      {
+        "id": "Fenrir",
+        "name": "Fenrir",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Excitable, high-energy, passionate"
+      },
+      {
+        "id": "Rasalgethi",
+        "name": "Rasalgethi",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Informative, measured"
+      },
+      {
+        "id": "Sadachbia",
+        "name": "Sadachbia",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Lively, animated, engaging"
+      },
+      {
+        "id": "Sadaltager",
+        "name": "Sadaltager",
+        "gender": "male",
+        "accent": "General American",
+        "note": "Knowledgeable, steady"
+      }
+    ]
+  }
+}

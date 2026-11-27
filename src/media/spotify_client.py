@@ -4,6 +4,7 @@ Spotify Web API client with refresh-token handling.
 from __future__ import annotations
 
 import asyncio
+import random
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -13,6 +14,7 @@ except ImportError:  # pragma: no cover - allows tests without dependency
     httpx = None
 
 from src.utils.config import get_settings
+from src.speech.expression import expressionize
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -173,11 +175,11 @@ class SpotifyClient:
         import http.server
         cfg = self.settings.spotify
         if not cfg.client_id or not cfg.client_secret:
-            await get_tts_engine().speak("I cannot connect to Spotify because the client ID or secret is missing from your config.")
+            await get_tts_engine().speak(expressionize("I can't reach Spotify because its credentials are missing.", "apology"))
             raise SpotifyError("Missing client_id or client_secret")
 
         logger.info("Starting interactive Spotify authorization flow...")
-        await get_tts_engine().speak("My Spotify token has expired. Let me open the browser so you can authorize me again.")
+        await get_tts_engine().speak(expressionize("Spotify needs you to sign in again. Opening the browser now.", "thinking"))
 
         wait_event = threading.Event()
         auth_code_result = []
@@ -245,7 +247,7 @@ class SpotifyClient:
                     logger.debug(f"Could not resume wake-word detection after Spotify auth: {e}")
 
         if not auth_code_result:
-            await get_tts_engine().speak("I didn't receive the Spotify authorization. Please try again later.")
+            await get_tts_engine().speak(expressionize("I didn't get the Spotify sign-in. Please try again later.", "apology"))
             raise SpotifyError("Interactive auth timed out or failed.")
 
         code = auth_code_result[0]
@@ -265,7 +267,7 @@ class SpotifyClient:
         
         self._apply_token_payload(data)
         
-        await get_tts_engine().speak("Got it! Re-authorizing and playing your music.")
+        await get_tts_engine().speak(expressionize("Got it. Signed in, playing your music now.", "success"))
         logger.info("Interactive Spotify authorization complete.")
 
     async def _api_request(
@@ -326,6 +328,27 @@ class SpotifyClient:
             params["device_id"] = device_id
 
         await self._api_request("PUT", "/me/player/play", params=params, json_body=body or None)
+
+    async def get_liked_track_uris(self, count: int = 50) -> List[str]:
+        """A random, shuffled batch of the user's Liked Songs (needs the user-library-read scope).
+
+        Spotify's API cannot play the "Liked Songs" collection as a context, so we pick a random
+        window of saved tracks and play them as an explicit list of URIs.
+        """
+        count = max(1, min(50, int(count)))
+        first = await self._api_request("GET", "/me/tracks", params={"limit": 1})
+        total = int((first or {}).get("total") or 0)
+        if total <= 0:
+            return []
+        offset = random.randint(0, max(0, total - count))
+        data = await self._api_request("GET", "/me/tracks", params={"limit": count, "offset": offset})
+        uris = [
+            item["track"]["uri"]
+            for item in (data or {}).get("items", [])
+            if item.get("track") and item["track"].get("uri") and not item["track"].get("is_local")
+        ]
+        random.shuffle(uris)
+        return uris
 
     async def pause(self, device_id: Optional[str] = None):
         params = {"device_id": device_id} if device_id else None

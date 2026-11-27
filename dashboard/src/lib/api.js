@@ -30,6 +30,37 @@ class ApiClient {
     }
   }
 
+  // Live mode
+  async getLiveStatus() {
+    return this.request('/live/status')
+  }
+
+  // Speech options and voice preview (settings -> Speech)
+  async getSpeechOptions() {
+    return this.request('/speech/options')
+  }
+
+  // Resolves to an audio Blob played in the browser; errors carry the server's JSON message.
+  async previewSpeech(body, { signal } = {}) {
+    const response = await fetch(`${this.baseUrl}/speech/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    })
+    if (!response.ok) {
+      let message = 'Preview failed'
+      try {
+        const data = await response.json()
+        message = data.detail || data.message || message
+      } catch (error) {
+        // non-JSON error body: keep the generic message
+      }
+      throw new Error(message)
+    }
+    return response.blob()
+  }
+
   // Settings
   async getSettings() {
     return this.request('/settings')

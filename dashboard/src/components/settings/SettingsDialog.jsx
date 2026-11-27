@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select'
+import SpeechPanel from './SpeechPanel'
 import api from '../../lib/api'
 import useTheme, { themes } from '../../hooks/useTheme'
 
@@ -424,16 +425,24 @@ const SettingsDialog = ({ open, onOpenChange }) => {
                   )}
 
                   {activeSection === 'speech' && (
-                    <div className="space-y-5">
-                      {['speech.tts_provider', 'speech.tts_voice', 'speech.tts_rate', 'speech.google_tts_voice', 'speech.google_tts_pitch', 'speech.google_tts_speaking_rate', 'speech.google_tts_credentials_path', 'speech.stt_language', 'speech.stt_timeout', 'speech.stt_pause_threshold', 'speech.stt_non_speaking_duration', 'speech.stt_device_index', 'speech.stt_energy_threshold'].map((path) => (
-                        <SettingRow key={path} label={path.split('.').slice(1).join('_')}>
-                          {secretFields.has(path) ? (
-                            <SecretInput value={getIn(settings, path, '')} onChange={(value) => updateField(path, value)} placeholder="Enter value" />
-                          ) : (
-                            <TextInput value={getIn(settings, path, '')} onChange={(value) => updateField(path, value)} placeholder="Enter value" />
-                          )}
-                        </SettingRow>
-                      ))}
+                    <div className="space-y-8">
+                      <SpeechPanel settings={settings} savedSettings={savedSettings} onChange={updateField} />
+                      <div className="space-y-5">
+                        {[
+                          ...(getIn(settings, 'speech.tts_provider', '') === 'google'
+                            ? ['speech.google_tts_voice', 'speech.google_tts_pitch', 'speech.google_tts_speaking_rate', 'speech.google_tts_credentials_path']
+                            : []),
+                          'speech.stt_language', 'speech.stt_timeout', 'speech.stt_pause_threshold', 'speech.stt_non_speaking_duration', 'speech.stt_device_index', 'speech.stt_energy_threshold',
+                        ].map((path) => (
+                          <SettingRow key={path} label={path.split('.').slice(1).join('_')}>
+                            {secretFields.has(path) ? (
+                              <SecretInput value={getIn(settings, path, '')} onChange={(value) => updateField(path, value)} placeholder="Enter value" />
+                            ) : (
+                              <TextInput value={getIn(settings, path, '')} onChange={(value) => updateField(path, value)} placeholder="Enter value" />
+                            )}
+                          </SettingRow>
+                        ))}
+                      </div>
                     </div>
                   )}
 

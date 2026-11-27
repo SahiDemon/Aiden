@@ -16,6 +16,7 @@ from src.core.assistant import (
     extract_jellyfin_movie_request,
 )
 from src.media.media_router import MediaRouter
+from src.speech.expression import strip_expression
 from src.speech.stt import STTEngine
 from src.speech.wake_detection import WakeDetection
 
@@ -157,6 +158,32 @@ def make_ai_flow_assistant(ai_responses, execution_results):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("repair_valid", [True, False])
+async def test_unknown_action_is_repaired_or_entire_plan_is_blocked(repair_valid):
+    invalid = {"type": "media_control", "params": {"action": "boost_volume", "target": "spotify"}}
+    valid = {"type": "media_control", "params": {"action": "volume_up", "target": "spotify"}}
+    plan = {"intent": "command", "commands": [invalid], "response": "Increasing volume."}
+    repaired = {**plan, "commands": [valid] if repair_valid else [invalid, valid]}
+    assistant, llm = make_ai_flow_assistant([plan, repaired], [{
+        "success": True, "command": "media_control", "params": valid["params"],
+        "response_data": {"type": "spotify", "message": "Spotify volume set to 50%."},
+    }])
+    response = await assistant._process_user_message("Increase Spotify volume", source="web_text")
+    assert llm.chat.await_count == 2
+    repair_prompt = llm.chat.await_args_list[1].args[0][-1]["content"]
+    assert "boost_volume" in repair_prompt and "volume_up" in repair_prompt
+    if repair_valid:
+        assistant.executor.execute_multiple.assert_awaited_once_with([valid])
+        assert response == "Spotify volume set to 50%."
+    else:
+        assistant.executor.execute_multiple.assert_not_awaited()
+        assert "didn't run it" in response
+        remembered = assistant.context_manager.update_context.await_args.kwargs["ai_response"]
+        assert remembered["commands"] == []
+        assert remembered["response"] == response
+
+
+@pytest.mark.asyncio
 async def test_ai_repair_uses_jellyfin_command_and_real_success_result():
     command = {"type": "media_control", "params": {
         "action": "play_title", "target": "jellyfin", "query": "friends",
@@ -177,7 +204,10 @@ async def test_ai_repair_uses_jellyfin_command_and_real_success_result():
     assert response == "Resuming Friends S3 E12 on Jellyfin."
     assert llm.chat.await_count == 2
     assistant.executor.execute_multiple.assert_awaited_once_with([command])
-    assistant._speak_async.assert_awaited_once_with(response, source="local")
+    # TTS gets the expressive version; the visible/returned text stays clean.
+    assistant._speak_async.assert_awaited_once()
+    spoken_args = assistant._speak_async.await_args
+    assert strip_expression(spoken_args.args[0]) == response and spoken_args.kwargs == {"source": "local"}
 
 
 @pytest.mark.asyncio
@@ -202,7 +232,10 @@ async def test_ai_miss_uses_typed_jellyfin_fallback_and_real_failure_result():
     assert command == {"type": "media_control", "params": {
         "action": "play_title", "target": "jellyfin", "query": "Friends",
     }}
-    assistant._speak_async.assert_awaited_once_with(response, source="local")
+    # TTS gets the expressive version; the visible/returned text stays clean.
+    assistant._speak_async.assert_awaited_once()
+    spoken_args = assistant._speak_async.await_args
+    assert strip_expression(spoken_args.args[0]) == response and spoken_args.kwargs == {"source": "local"}
 
 
 @pytest.mark.asyncio

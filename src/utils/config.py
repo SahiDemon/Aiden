@@ -255,11 +255,37 @@ class SpeechConfig(BaseSettings):
 
     tts_provider: str = Field(default="edge")
     tts_voice: str = Field(default="en-US-AvaNeural")
-    tts_rate: float = Field(default=1.2)
+    tts_rate: float = Field(default=1.15)
     google_tts_credentials_path: str = Field(default="")
     google_tts_voice: str = Field(default="en-US-Chirp-HD-F")
     google_tts_pitch: float = Field(default=0.0)
     google_tts_speaking_rate: float = Field(default=1.0)
+    # Gemini TTS (streaming). Keys come from GEMINI_API_KEY / GEMINI_API_KEY_1..3.
+    gemini_tts_model: str = Field(default="gemini-3.8-flash-lite-tts")
+    gemini_tts_voice: str = Field(default="Fola")
+    gemini_tts_style: str = Field(default="warm, playful and expressive")
+    # Send a leading [style] direction (default on). Can be switched off in Settings -> Speech.
+    gemini_tts_style_enabled: bool = Field(default=True)
+    # Audio buffered before streamed playback starts (jitter buffer).
+    gemini_tts_jitter_ms: int = Field(default=200, ge=0, le=1000)
+
+    @field_validator("tts_provider", mode="before")
+    @classmethod
+    def normalize_tts_provider(cls, value: Any) -> str:
+        normalized = str(value or "edge").strip().lower()
+        if normalized == "pyttsx3":
+            normalized = "offline"
+        if normalized not in {"gemini", "edge", "google", "offline"}:
+            raise ValueError("SPEECH_TTS_PROVIDER must be one of: gemini, edge, google, offline")
+        return normalized
+
+    @field_validator("gemini_tts_model", "gemini_tts_voice", "gemini_tts_style", mode="before")
+    @classmethod
+    def require_gemini_tts_text(cls, value: Any, info) -> str:
+        text = str(value or "").strip()
+        if not text:
+            raise ValueError(f"{info.field_name} must not be empty")
+        return text
     stt_language: str = Field(default="en-US")
     stt_timeout: int = Field(default=5)
     # How long silence must last before speech is considered done.
@@ -360,6 +386,30 @@ class UPSConfig(BaseSettings):
     shutdown_timeout: int = Field(default=120)
 
 
+class LiveConfig(BaseSettings):
+    """Gemini Live (realtime voice) mode: separate from the normal pipeline. Available by default, but a
+    session (and its billing) only starts when the user presses Go live; LIVE_ENABLED=false disables it."""
+    model_config = SettingsConfigDict(
+        env_prefix="LIVE_",
+        env_file=_ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    enabled: bool = Field(default=True)  # kill switch; a session only starts when the user presses Go live
+    model: str = Field(default="gemini-3.8-live")
+    voice: str = Field(default="Fola")
+    # Extra browser origins allowed to open the Live websocket, e.g. this PC's MagicDNS name.
+    allowed_origins: str = Field(default="")
+    max_session_minutes: float = Field(default=15.0)
+    idle_timeout_seconds: float = Field(default=90.0)
+    daily_budget_usd: float = Field(default=2.0)
+    price_audio_in_per_m: float = Field(default=3.0)
+    price_audio_out_per_m: float = Field(default=12.0)
+    price_text_in_per_m: float = Field(default=0.75)
+    price_text_out_per_m: float = Field(default=4.5)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=_ENV_FILE,
@@ -380,6 +430,7 @@ class Settings(BaseSettings):
     cache: CacheConfig = Field(default_factory=CacheConfig)
     spotify: SpotifyConfig = Field(default_factory=SpotifyConfig)
     ups: UPSConfig = Field(default_factory=UPSConfig)
+    live: LiveConfig = Field(default_factory=LiveConfig)
 
     @model_validator(mode="after")
     def validate_settings(self) -> "Settings":
@@ -398,6 +449,14 @@ class Settings(BaseSettings):
         else:
             raise ValueError(f"Invalid llm provider: {provider}")
 
+        if self.speech.tts_provider == "gemini" and not any(
+            [self.gemini.api_key, self.gemini.api_key_1, self.gemini.api_key_2, self.gemini.api_key_3]
+        ):
+            import logging
+            logging.getLogger(__name__).warning(
+                "SPEECH_TTS_PROVIDER=gemini but no Gemini API key is configured "
+                "(GEMINI_API_KEY or GEMINI_API_KEY_1/2/3); speech will fall back to Edge/offline TTS."
+            )
         if not self.database.database_url:
             raise ValueError("NEON_DATABASE_URL must be configured.")
         if not self.redis.url:

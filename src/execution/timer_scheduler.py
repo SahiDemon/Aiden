@@ -3,8 +3,9 @@ Timer Scheduler
 Manage scheduled system commands with async task management
 """
 import asyncio
+import json
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, List, Callable, Any, Awaitable
 from uuid import UUID
 
@@ -153,29 +154,86 @@ class TimerScheduler:
         return success
     
     async def cancel_timers_by_action(self, action: str, user_id: str = "default") -> int:
-        """Cancel all active timers for a specific action"""
-        # Get timers to cancel
+        """Cancel active timers by command type or nested action (e.g. "shutdown")."""
         db_client = await get_db_client()
-        count = await db_client.cancel_timers_by_action(action, user_id)
-        
-        # Cancel tasks
-        cancelled_tasks = []
-        for timer_id, task in list(self.active_tasks.items()):
-            timer = await db_client.get_timer_by_id(timer_id)
-            if timer and timer.action == action and timer.user_id == user_id:
-                if not task.done():
-                    task.cancel()
-                cancelled_tasks.append(timer_id)
-        
-        # Remove cancelled tasks
-        for timer_id in cancelled_tasks:
-            del self.active_tasks[timer_id]
-        
+        count = 0
+        for timer in await db_client.get_active_timers(user_id):
+            nested = ((timer.command_data or {}).get("params") or {}).get("action")
+            if action in (timer.action, nested) and await self.cancel_timer(str(timer.id)):
+                count += 1
+
         if count > 0:
             logger.info(f"Cancelled {count} {action} timers")
-            await self._broadcast_timer_update()
-        
+
         return count
+
+    async def update_timer(
+        self,
+        timer_id: str,
+        duration_seconds: Optional[float] = None,
+        add_seconds: Optional[float] = None,
+        user_id: str = "default",
+    ) -> bool:
+        """Move an active timer: a new time left from now, or an offset to the current one."""
+        db_client = await get_db_client()
+        timer = next(
+            (t for t in await db_client.get_active_timers(user_id) if str(t.id) == timer_id), None
+        )
+        if not timer or timer.remaining_seconds <= 0:
+            return False
+        if add_seconds is not None:
+            duration_seconds = timer.remaining_seconds + add_seconds
+        if duration_seconds is None or not 0 < duration_seconds <= 31_536_000:
+            return False
+        duration_seconds = int(duration_seconds)
+
+        # Stop the old countdown completely first, so its cleanup cannot drop the new one.
+        old_task = self.active_tasks.get(timer_id)
+        if old_task:
+            old_task.cancel()
+            await asyncio.gather(old_task, return_exceptions=True)
+            self.active_tasks.pop(timer_id, None)
+
+        updated = None
+        try:
+            updated = await db_client.reschedule_timer(
+                timer_id,
+                datetime.utcnow() + timedelta(seconds=duration_seconds),
+                duration_seconds,
+            )
+        finally:
+            # On failure the original countdown resumes.
+            await self._schedule_timer_task(updated or timer)
+            await self._broadcast_timer_update()
+
+        if updated:
+            logger.info(f"Rescheduled timer {timer_id}: {duration_seconds}s from now")
+        return updated is not None
+
+    async def describe_active_timers(self, user_id: str = "default") -> str:
+        """Plain-text list of pending timers for the assistant's prompt."""
+        # Every pending timer has a task, so an empty map needs no database round trip.
+        timers = []
+        if self.active_tasks:
+            db_client = await get_db_client()
+            timers = await db_client.get_active_timers(user_id)
+        if not timers:
+            return "No timers or scheduled actions are pending."
+
+        lines = []
+        for timer in timers:
+            command = timer.command_data or {
+                "type": "system_command", "params": {"action": timer.action}
+            }
+            detail = f"{command.get('type')} {json.dumps(command.get('params') or {})}"[:200]
+            minutes, seconds = divmod(timer.remaining_seconds, 60)
+            hours, minutes = divmod(minutes, 60)
+            left = f"{f'{hours}h ' if hours else ''}{minutes}m {seconds}s"
+            due = timer.scheduled_time.replace(tzinfo=timezone.utc).astimezone()
+            lines.append(
+                f"- timer_id={timer.id} | {detail} | {left} left | due {due:%a %I:%M %p}"
+            )
+        return "\n".join(lines)
     
     async def cancel_all_timers(self, user_id: str = "default") -> int:
         """Cancel all active timers for a user"""
