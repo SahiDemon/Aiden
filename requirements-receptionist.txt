@@ -1,0 +1,5 @@
+# Optional voice dependencies. Install in .local/receptionist-venv only;
+# never modify the existing Aiden environments for the prototype.
+faster-whisper==1.2.1
+sounddevice>=0.4.6,<1
+edge-tts>=7.3.1,<8
