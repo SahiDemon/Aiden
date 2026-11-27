@@ -29,6 +29,8 @@ _TUNNEL_HEADERS = (b"cf-connecting-ip", b"cf-ray", b"cf-access-jwt-assertion", b
 _TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 _TAILSCALE_NET6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 _JWKS_TTL_SECONDS = 3600
+# Tolerated drift between this PC's clock and Cloudflare's when checking JWT times.
+_CLOCK_SKEW_SECONDS = 120
 
 
 def _is_trusted_ip(value: Optional[str]) -> bool:
@@ -101,6 +103,7 @@ class AccessPolicy:
                 algorithms=["RS256"],
                 audience=self.cf_aud,
                 issuer=f"https://{self.cf_team_domain}",
+                leeway=_CLOCK_SKEW_SECONDS,
             )
             return True
         except Exception as exc:  # invalid signature, expired, JWKS fetch failure...

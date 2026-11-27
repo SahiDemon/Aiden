@@ -1,5 +1,10 @@
+import time
+from types import SimpleNamespace
+
 import httpx
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 
 from src.api.access_control import AccessControlMiddleware, AccessPolicy
@@ -69,6 +74,46 @@ async def test_access_forged_cloudflare_jwt_rejected():
     app = build_app(cf_team_domain="example.cloudflareaccess.com", cf_aud="aud")
     response = await call(app, headers={"Cf-Ray": "abc", "Cf-Access-Jwt-Assertion": "not.a.jwt"})
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "issued_offset, lifetime, expected",
+    [
+        (61, 3600, 200),  # this PC's clock runs a minute behind Cloudflare
+        (600, 3600, 403),  # issued far in the future
+        (-3600, 3000, 403),  # expired ten minutes ago
+    ],
+)
+@pytest.mark.asyncio
+async def test_access_cloudflare_jwt_clock_skew(issued_offset, lifetime, expected):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    issued = int(time.time()) + issued_offset
+    token = jwt.encode(
+        {
+            "iss": "https://example.cloudflareaccess.com",
+            "aud": "aud",
+            "iat": issued,
+            "nbf": issued,
+            "exp": issued + lifetime,
+        },
+        key,
+        algorithm="RS256",
+    )
+    policy = AccessPolicy(cf_team_domain="example.cloudflareaccess.com", cf_aud="aud")
+    # Stand in for the remote JWKS endpoint.
+    policy._jwks_client = SimpleNamespace(
+        get_signing_key_from_jwt=lambda _: SimpleNamespace(key=key.public_key())
+    )
+    policy._jwks_loaded_at = time.time()
+    app = FastAPI()
+    app.add_middleware(AccessControlMiddleware, policy=policy)
+
+    @app.post("/api/v1/esp32/control")
+    async def control():
+        return {"done": True}
+
+    response = await call(app, headers={"Cf-Ray": "abc", "Cf-Access-Jwt-Assertion": token})
+    assert response.status_code == expected
 
 
 @pytest.mark.asyncio
