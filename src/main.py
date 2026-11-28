@@ -227,11 +227,39 @@ async def _cloudflare_tunnel_is_ready(port: int) -> bool:
     return await asyncio.to_thread(_readiness_check)
 
 
+# Windows (Hyper-V/WinNAT) reserves blocks of ports that change between boots and
+# can swallow the whole 202xx range, so keep spares far apart.
+_CLOUDFLARE_FALLBACK_PORTS = (29240, 39240, 45240)
+
+
+def _port_can_be_bound(port: int) -> bool:
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+
+
+def _pick_cloudflare_metrics_port(preferred_port: int) -> int:
+    """cloudflared exits if it cannot open its metrics port, so choose a usable one."""
+    for port in (preferred_port, *_CLOUDFLARE_FALLBACK_PORTS):
+        if _port_can_be_bound(port):
+            if port != preferred_port:
+                logger.warning(
+                    "Port %s is unavailable; Cloudflare Tunnel metrics will use %s", preferred_port, port
+                )
+            return port
+    return preferred_port
+
+
 async def _find_ready_cloudflare_tunnel(preferred_port: int) -> Optional[int]:
     """Find an existing local cloudflared connector before starting another."""
     # Cloudflared's default metrics range is 20241–20245. Include Aiden's
-    # configured port so app-managed connectors have a stable health endpoint.
-    ports = [preferred_port, *range(20241, 20246)]
+    # configured and fallback ports so app-managed connectors are found again.
+    ports = [preferred_port, *range(20241, 20246), *_CLOUDFLARE_FALLBACK_PORTS]
     unique_ports = list(dict.fromkeys(ports))
     readiness = await asyncio.gather(
         *(_cloudflare_tunnel_is_ready(port) for port in unique_ports)
@@ -496,6 +524,7 @@ async def initialize_services():
                         existing_port,
                     )
                 else:
+                    metrics_port = _pick_cloudflare_metrics_port(metrics_port)
                     log_path = Path(project_root) / "logs" / "cloudflared.log"
                     log_path.parent.mkdir(parents=True, exist_ok=True)
                     logger.info("Starting the configured Cloudflare Tunnel")
