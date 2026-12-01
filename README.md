@@ -184,13 +184,16 @@ Hotkeys can be changed in `.env`. Wake phrases depend on the selected engine and
 | Chromium media sessions | Current browser playback controls on Windows | Installed Windows media dependencies and a browser that publishes media sessions |
 | ESP32 | Smart-home controls and device state | Enable and configure your own device |
 | UPS monitoring | Optional power alerts and shutdown behavior | [UPS guide](docs/guides/ups-monitoring.md) |
-| Cloudflare Tunnel | Optional access from another device, gated by a Cloudflare Access JWT or `API_AUTH_TOKEN` | [Security and remote access](SECURITY.md) |
+| Cloudflare Tunnel | Optional access from another device, gated by a Cloudflare Access JWT or `API_AUTH_TOKEN`; risky commands also need your approval | [Security and remote access](SECURITY.md) |
+| Phone passkey | Approve risky remote commands with a fingerprint or face check | `API_WEBAUTHN_RP_ID`, then Settings → Security |
 
 ### What stays local—and what needs the network
 
 Wake-word detection, microphone capture, speech activity detection, and Windows actions run on your PC. PC command audio is sent to Groq for transcription. Cloud LLMs and cloud speech services require internet access; Ollama can provide local LLM responses. Dashboard device-microphone input uses the browser's speech-recognition support. Live mode streams your microphone audio from the browser through the local backend to Gemini, and only starts when you press **Go live**. The receptionist prototype is a separate opt-in process and does not upload call audio.
 
 Credentials belong in `.env`, never in Git. The backend normally listens on localhost and does not provide its own authenticated-user boundary. Configure access protection before publishing it remotely. [Data flow and security →](SECURITY.md)
+
+**Using Aiden from your phone is safe by default.** Anything that reaches the API from outside the PC is treated as remote. Safe requests (open an app, change the volume, chat) run straight away. Risky ones (shut down, close a program, run a command, quit Aiden) wait for your approval on screen. Add a phone passkey in Settings → Security, with a one-time code made on the PC, and approval becomes a fingerprint or face check that covers risky actions for 10 minutes. Remote requests are rate-limited, and `logs/remote_audit.jsonl` records what happened; Settings → Security shows it and can clear it. Settings: `API_REMOTE_CONFIRM_DANGEROUS`, `API_WEBAUTHN_RP_ID`, `API_WEBAUTHN_ORIGINS`, `API_APPROVAL_GRANT_MINUTES`.
 
 <details>
 <summary><strong>Project map and development commands</strong></summary>
@@ -221,7 +224,7 @@ npm run test -- --watchAll=false
 npm run build
 ```
 
-If setup reused `venv`, substitute it for `.venv`. The overlay has its own [development guide](overlay/README.md).
+If setup reused `venv`, substitute it for `.venv`. For a repeatable install, add `-c constraints.txt` to the `pip install` line to use the versions this project was last verified with. GitHub Actions runs the backend and dashboard tests on every pull request. To see where speech latency goes, run `python scripts/diagnostics/latency_report.py --since <date>` ([guide](docs/voice-latency.md)). The overlay has its own [development guide](overlay/README.md).
 
 Everyday `install.ps1`, `run_aiden.ps1`, and `stop_aiden.ps1` stay at the root. Build and maintenance tools are grouped in the [script directory](scripts/README.md); the [release guide](scripts/release/README.md) covers executable and installer builds.
 
