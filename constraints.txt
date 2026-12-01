@@ -1,5 +1,6 @@
 # Exact versions this project was last verified with (Windows, Python 3.13).
 # Repeatable install:  pip install -r requirements.txt -c constraints.txt
+# torch and torchaudio are left unpinned: local builds such as 2.11.0+cpu are not on PyPI.
 # Refresh after upgrading dependencies:  pip freeze > constraints.txt  (then drop any "@ file" lines)
 aiofiles==25.1.0
 aiohappyeyeballs==2.6.1
@@ -139,8 +140,6 @@ sympy==1.14.0
 tabulate==0.9.0
 tenacity==9.1.4
 threadpoolctl==3.8.0
-torch==2.11.0+cpu
-torchaudio==2.11.0+cpu
 tqdm==4.67.1
 truststore==0.10.5
 typing-inspection==0.4.5
