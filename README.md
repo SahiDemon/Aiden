@@ -27,16 +27,21 @@ Aiden connects natural conversation to actions on your Windows computer. Speak t
 
 A local wake-word listener, an AI conversation engine, and a command executor work together behind the scenes. The optional desktop overlay makes listening and replies visible without keeping a browser window open.
 
-| Say something like… | What Aiden can do |
+| Say something like… | What happens |
 | --- | --- |
-| “Open Notepad.” | Launch an installed application. |
-| “Open my game.” | Use available app and Steam context to find a game; ask for detail when needed. |
-| “Pause.” / “Next song.” / “Turn the volume up.” | Select supported current playback without requiring an app name. |
-| “Play Friends on Jellyfin.” | Find a matching series and use available watch progress or episode information. |
-| “Lock my PC in five minutes.” | Schedule an action you can view or cancel. |
-| “Switch to headphones.” | Change supported Windows audio settings. |
-| “Turn on the fan.” | Control your configured ESP32 device. |
-| Ask a question, then a follow-up. | Keep conversational context instead of starting over. |
+| “Open Chrome, turn the fan off, and play my liked songs.” | One sentence becomes a validated multi-step plan. The reply starts while the actions run, and any failure is reported afterwards. |
+| “Close Notepad in ten minutes.” / “Lock my PC in five.” | Delayed actions you can see in the dashboard and cancel. Timers and scheduled commands survive across turns. |
+| “Pause.” / “Next song.” / “Turn it up.” | The media router checks Spotify, Jellyfin and Windows browser media sessions, controls the one actually playing, and asks if it is truly ambiguous. |
+| “Play Friends on Jellyfin.” | Finds the series, then uses watch progress and episode information to pick up where you left off. |
+| “Open my game.” | Searches installed apps and Steam context; asks only for the detail it is missing. |
+| “Switch to headphones, dim the screen, turn Bluetooth off.” | Windows audio output, brightness, Wi-Fi, Bluetooth, airplane mode and power plans through supported system controls. |
+| “How’s my CPU and GPU doing?” / “What’s running right now?” | Reads live CPU, GPU and battery status and the running process list, and answers from what it actually sees. |
+| “Turn on the fan, speed three.” | Controls your ESP32 smart-home device with live state in the dashboard. |
+| Press **Live** and just talk. | A real-time Gemini Live conversation: interrupt it mid-sentence, and it acts on commands while it keeps talking. |
+| From your phone: “Shut down the PC.” | Safe requests run; risky ones wait for a fingerprint or face check on your phone before anything happens. |
+| Ask a question, then a follow-up. | Keeps conversational context, listens for your answer when it asks something, and lets you interrupt. |
+
+Behind that: a personalised on-device wake word, a two-pass AI that fetches context only when needed, streaming expressive speech with automatic fallbacks, a tray app and desktop overlay, a React dashboard that works from any device, and a tested command layer that will not run a power action or quit Aiden unless you actually asked for it.
 
 Examples depend on your configured integrations, available devices, and the information in your request.
 
