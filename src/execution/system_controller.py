@@ -214,7 +214,6 @@ class SystemController:
         success, _, stderr = self._run_command(command)
         if not success:
             logger.error(f"Failed to set Wi-Fi state: {stderr}")
-            hint = " Failed to set Wi-Fi {action}. Try running Aiden as administrator."
             message = f"Failed to set Wi-Fi {action}."
             if "access is denied" in (stderr or "").lower() or not stderr:
                 message += " Please run Aiden with administrator permissions."

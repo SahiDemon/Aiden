@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, AsyncContextManager, Awaitable, Callable, Dict, List, Optional
+from typing import Any, AsyncContextManager, Awaitable, Callable, Dict, Optional
 
 from src.live.budget import DailyBudget, UsageMeter
 from src.live.prompt import LIVE_SYSTEM_INSTRUCTION

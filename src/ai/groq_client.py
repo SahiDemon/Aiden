@@ -4,12 +4,10 @@ Handles intelligent command processing with context awareness
 """
 import json
 import hashlib
-import logging
 from typing import Dict, Any, List, Optional
 import httpx
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
-from src.database.redis_client import get_redis_client
 from src.utils.prompt_loader import get_prompt
 
 logger = get_logger(__name__)
@@ -163,7 +161,6 @@ class GroqClient:
     
     def _extract_from_text(self, text: str, original_query: str) -> Dict[str, Any]:
         """Extract intent from plain text response as fallback"""
-        text_lower = text.lower()
         query_lower = original_query.lower()
         
         # Detect greetings

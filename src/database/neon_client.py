@@ -3,7 +3,6 @@ Neon DB Client
 Async PostgreSQL database client using SQLAlchemy
 """
 import asyncio
-import logging
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from typing import Optional, List, Dict, Any
@@ -14,7 +13,7 @@ from sqlalchemy import text, func
 from sqlalchemy.exc import IntegrityError
 
 # CRITICAL: Import event loop policy FIRST
-from src.utils.event_loop import ensure_selector_event_loop
+from src.utils.event_loop import ensure_selector_event_loop  # noqa: F401  (importing it sets the Windows event loop policy)
 from src.database.models import Base, Conversation, Message, CommandHistory, UserPreferences, ScheduledTimer
 from src.utils.config import get_settings
 from src.utils.logger import get_logger

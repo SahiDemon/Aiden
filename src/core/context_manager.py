@@ -4,8 +4,6 @@ Manages conversation context using Redis for intelligent follow-up detection
 """
 import asyncio
 import uuid
-import logging
-import hashlib
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timedelta
 
@@ -715,7 +713,6 @@ class ContextManager:
 
         # Build a compact bullet-like summary of pairs
         highlights: List[str] = []
-        last_user = None
         for msg in messages:
             role = msg.get("role", "")
             content = (msg.get("content", "") or "").strip()
@@ -723,7 +720,6 @@ class ContextManager:
                 continue
             # Keep it short; prefer user asks and assistant confirmations/actions
             if role == "user":
-                last_user = content
                 if len(content) > 180:
                     content = content[:177] + "..."
                 highlights.append(f"User: {content}")

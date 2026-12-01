@@ -12,7 +12,6 @@ import asyncio
 import sys
 import os
 import threading
-import importlib
 
 import pytest
 

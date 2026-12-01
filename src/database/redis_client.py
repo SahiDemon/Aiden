@@ -4,8 +4,7 @@ Handles conversation context, app paths cache, LLM response cache, and TTS audio
 """
 import json
 import hashlib
-import logging
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 from redis import asyncio as aioredis
 
 from src.utils.config import get_settings

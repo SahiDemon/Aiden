@@ -1,6 +1,5 @@
 import psutil
 import json
-import os
 
 def list_processes():
     """

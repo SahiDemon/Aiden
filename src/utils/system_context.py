@@ -8,7 +8,6 @@ import winreg
 import glob
 import psutil
 import json
-import logging
 from itertools import islice
 from typing import Dict, List, Any, Optional, Tuple
 from pathlib import Path

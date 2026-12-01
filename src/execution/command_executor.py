@@ -3,7 +3,6 @@ Command Executor
 Unified command execution system - routes commands to appropriate handlers
 """
 import asyncio
-import logging
 import time
 from typing import Dict, Any, List, Optional
 
@@ -632,7 +631,6 @@ class CommandExecutor:
     async def _handle_self_termination(self) -> tuple[bool, Optional[dict]]:
         """Handle self-termination (kill python) with dramatic flair"""
         import random
-        import sys
         import os  # Import os here
         
         dramatic_sentences = [

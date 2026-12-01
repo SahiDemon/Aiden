@@ -4,7 +4,6 @@ Finds and launches applications without hardcoding - uses intelligent search and
 """
 import os
 import subprocess
-import logging
 from typing import Optional, List
 from pathlib import Path
 import winreg

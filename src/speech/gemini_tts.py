@@ -11,7 +11,7 @@ import io
 import json
 import time
 import wave
-from typing import AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Optional
+from typing import AsyncIterator, Awaitable, Callable, Dict, List, Optional
 
 import numpy as np
 

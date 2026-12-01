@@ -272,7 +272,6 @@ def parse_qs_response(response):
             load = int(data[3])
             freq = float(data[4])
             batt_v = float(data[5])
-            temp = data[6]
             status = data[7]
             
             print(f"{Fore.CYAN}Status: {status}")

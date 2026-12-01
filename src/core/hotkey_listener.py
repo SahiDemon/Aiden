@@ -2,8 +2,6 @@
 Global Hotkey Listener
 Migrated from utils/hotkey_listener.py with improvements
 """
-import asyncio
-import logging
 import threading
 from typing import Callable, Optional
 from pynput import keyboard

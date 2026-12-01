@@ -19,7 +19,6 @@ import ipaddress
 import time
 from typing import Any, Dict, Iterable, Optional, Tuple
 from urllib.parse import parse_qs
-from urllib.request import urlopen
 
 from src.utils.audit import audit
 from src.utils.logger import get_logger

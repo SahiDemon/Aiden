@@ -4,10 +4,8 @@ Manage scheduled system commands with async task management
 """
 import asyncio
 import json
-import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, List, Callable, Any, Awaitable
-from uuid import UUID
 
 from src.utils.logger import get_logger
 from src.database.neon_client import get_db_client

@@ -3,15 +3,14 @@ FastAPI Server for Aiden
 REST API + WebSocket for real-time communication with dashboard
 """
 import asyncio
-import logging
-from typing import Dict, Any, List, Optional, Callable
+from typing import Dict, Any, Optional, Callable
 from datetime import datetime
 from contextlib import asynccontextmanager
 
 # CRITICAL: Import event loop policy FIRST
-from src.utils.event_loop import ensure_selector_event_loop
+from src.utils.event_loop import ensure_selector_event_loop  # noqa: F401  (importing it sets the Windows event loop policy)
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Query, Request, Response
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -299,25 +298,25 @@ async def health_check():
     }
     
     try:
-        db = await get_db_client()
+        await get_db_client()
         services_health["database"] = True
     except Exception:
         pass
     
     try:
-        redis = await get_redis_client()
+        await get_redis_client()
         services_health["redis"] = True
     except Exception:
         pass
     
     try:
-        groq = await get_groq_client()
+        await get_groq_client()
         services_health["ai"] = True
     except Exception:
         pass
     
     try:
-        esp32 = await get_esp32_client()
+        await get_esp32_client()
         services_health["esp32"] = settings.esp32.enabled
     except Exception:
         pass
@@ -509,7 +508,7 @@ async def get_system_status():
         cache_stats = await redis.get_stats()
         
         # Database stats
-        db = await get_db_client()
+        await get_db_client()
         # Get conversation count (simplified)
         
         return {

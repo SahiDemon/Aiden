@@ -508,7 +508,7 @@ class AidenAssistant:
             Enhanced response or None if enhancement fails
         """
         try:
-            llm = await self._ensure_llm_client()
+            await self._ensure_llm_client()
             
             from src.utils.prompt_loader import get_prompt
 

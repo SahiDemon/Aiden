@@ -4,7 +4,6 @@ Kill and manage Windows processes dynamically
 """
 import asyncio
 import subprocess
-import logging
 from typing import Optional, List
 import psutil
 

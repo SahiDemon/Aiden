@@ -4,8 +4,6 @@ Tests different sensitivity/threshold settings to find optimal values
 """
 import os
 import sys
-import time
-from datetime import datetime
 
 # Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

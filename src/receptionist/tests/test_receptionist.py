@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from src.receptionist.core import Call, clean_text, decision, urgent
+from src.receptionist.core import Call, clean_text, urgent
 from src.receptionist.prompts import PROMPTS
 from src.receptionist.storage import Inbox
 

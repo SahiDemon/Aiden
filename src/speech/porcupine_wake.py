@@ -6,9 +6,7 @@ Includes:
 - Auto-restart watchdog (survives PyAudio / driver crashes)
 - AGC applied *before* energy gating (quiet speech isn't thrown away)
 """
-import logging
 import os
-import struct
 import threading
 import time
 from pathlib import Path

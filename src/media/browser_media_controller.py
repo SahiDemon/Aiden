@@ -34,7 +34,6 @@ except ImportError:  # pragma: no cover - non-Windows environments
     WIN32_AVAILABLE = False
 
 try:
-    import comtypes
     from comtypes import COMMETHOD, GUID, HRESULT, IUnknown, POINTER
     from ctypes import c_float, c_int
 

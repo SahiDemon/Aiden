@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any, Dict, Optional
-from urllib.parse import urlparse
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 

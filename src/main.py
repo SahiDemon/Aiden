@@ -86,7 +86,6 @@ import logging
 import signal
 import threading
 from typing import Optional
-import platform
 
 # Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -94,7 +93,7 @@ sys.path.insert(0, project_root)
 
 # CRITICAL: Import event loop policy FIRST before any other imports
 # This sets the correct event loop policy for Windows/psycopg compatibility
-from src.utils.event_loop import ensure_selector_event_loop
+from src.utils.event_loop import ensure_selector_event_loop  # noqa: F401  (importing it sets the Windows event loop policy)
 
 # CRITICAL: Initialize COM on the main thread immediately at startup and harden comtypes GC
 try:
@@ -589,7 +588,6 @@ async def initialize_services():
                 logger.error(f"Vosk fallback also failed: {vosk_err}", exc_info=True)
         
         # Priority: openWakeWord → Porcupine → Vosk
-        oww_model = getattr(settings.speech, "oww_model_path", "")
         use_oww = getattr(settings.speech, "use_openwakeword", False)
 
         if use_oww:

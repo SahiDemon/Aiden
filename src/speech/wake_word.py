@@ -7,7 +7,6 @@ Includes:
 - False positive reduction with energy gating and debounce
 """
 import json
-import logging
 import os
 import threading
 import time

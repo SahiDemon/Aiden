@@ -2,8 +2,6 @@
 Wake Word Manager
 Manages wake word listening state with toggle functionality
 """
-import asyncio
-import logging
 from typing import Optional
 
 from src.speech.tts import get_tts_engine

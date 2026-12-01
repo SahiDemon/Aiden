@@ -2,11 +2,6 @@
 System Tray Application
 Unified tray app that runs hidden in background
 """
-import asyncio
-import logging
-import os
-import sys
-import threading
 import webbrowser
 from pathlib import Path
 from typing import Optional

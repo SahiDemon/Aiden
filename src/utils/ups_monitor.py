@@ -4,7 +4,6 @@ Integrates with ViewPower UPS monitoring and Aiden assistant
 """
 import asyncio
 import os
-import re
 import threading
 from datetime import datetime
 from typing import Optional, Callable

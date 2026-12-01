@@ -3,7 +3,6 @@ Overlay Launcher - Automatically launches the Electron overlay when Aiden starts
 """
 import os
 import subprocess
-import sys
 from pathlib import Path
 from typing import Optional
 import psutil

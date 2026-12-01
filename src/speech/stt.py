@@ -18,9 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import io
 import time
-import struct
 import threading
 from contextlib import nullcontext
 from typing import Awaitable, Callable, Optional, Tuple, List

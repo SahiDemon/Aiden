@@ -90,7 +90,6 @@ class UPSEventHandler:
             elapsed_minutes: Minutes elapsed on battery power
         """
         logger.warning(f"handle_battery_critical called but no longer used (elapsed: {elapsed_minutes} min)")
-        pass
     
     async def handle_shutdown_request(self, force: bool = False, reason: str = "unknown"):
         """
@@ -270,7 +269,6 @@ class UPSEventHandler:
         
         Time-based alerts handle the countdown automatically
         """
-        pass
     
     async def _initial_response_timeout(self):
         """

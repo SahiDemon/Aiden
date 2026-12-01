@@ -5,9 +5,9 @@ Analyzes debug logs to identify patterns and provide recommendations
 import os
 import sys
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime
-from typing import List, Dict, Tuple
+from typing import List, Dict
 
 # Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,7 +33,6 @@ class LogAnalyzer:
             # Split into events
             events = content.split('\n\n')
             
-            current_detection = None
             
             for event in events:
                 if not event.strip():

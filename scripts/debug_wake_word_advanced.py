@@ -8,9 +8,7 @@ import json
 import os
 import sys
 import time
-import threading
 from datetime import datetime
-from typing import Optional
 import numpy as np
 import pyaudio
 import vosk
@@ -210,7 +208,7 @@ class AdvancedWakeWordDebugger:
             import winsound
             # Play a beep: frequency=1000Hz, duration=200ms
             winsound.Beep(1000, 200)
-        except Exception as e:
+        except Exception:
             # Fallback: print bell character
             print('\a', end='', flush=True)
     

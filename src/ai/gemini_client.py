@@ -5,7 +5,6 @@ Supports automatic API key rotation on rate limit errors
 """
 import asyncio
 import json
-import logging
 import time
 from typing import Dict, List, Optional, Any
 import google.generativeai as genai
@@ -99,7 +98,6 @@ class GeminiClient:
     def _is_rate_limit_error(self, error: Exception) -> bool:
         """Check if error is a rate limit/quota error"""
         error_str = str(error).lower()
-        error_type = type(error).__name__
         
         # Check for ResourceExhausted (rate limit) or InvalidArgument (bad key)
         if isinstance(error, (google_exceptions.ResourceExhausted, google_exceptions.InvalidArgument)):
@@ -169,15 +167,6 @@ class GeminiClient:
     async def _save_working_key_index(self, index: int):
         """Deliberately a no-op: the primary key is always preferred (see initialize())."""
         return
-        try:
-            from src.database.redis_client import get_redis_client
-            redis = await get_redis_client()
-            # Save with no expiration (persist until changed)
-            await redis.set("gemini:working_key_index", str(index))
-            logger.debug(f"Saved working API key index to Redis: {index + 1}")
-        except Exception as e:
-            logger.debug(f"Could not save working key index to Redis: {e}")
-    
 
     async def chat(self, messages: List[Dict[str, str]], use_json_format: bool = True) -> Optional[Dict[str, Any]]:
         """

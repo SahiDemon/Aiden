@@ -4,8 +4,8 @@ SQLAlchemy models for conversations, messages, commands, and preferences
 """
 import uuid
 from datetime import datetime
-from typing import Dict, Any, Optional
-from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey, JSON
+from typing import Dict, Any
+from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import declarative_base, relationship
 
