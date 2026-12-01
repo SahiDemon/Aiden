@@ -4,8 +4,6 @@ Manages conversation context using Redis for intelligent follow-up detection
 """
 import asyncio
 import uuid
-import logging
-import hashlib
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timedelta
 
@@ -25,7 +23,6 @@ class ContextManager:
     def __init__(self):
         self.settings = get_settings()
         self.current_conversation_id: Optional[str] = None
-        # Summarization configuration
         self._summary_after_messages: int = 8  # when to start summarizing (earlier = less tokens)
         self._history_keep_after_summary: int = 6  # keep recent 3 exchanges (6 messages) after summarizing
         self._summary_max_chars: int = 600  # reduced cap for summary length
@@ -80,7 +77,6 @@ class ContextManager:
             
         except Exception as e:
             logger.error(f"Error starting conversation: {e}")
-            # Return fallback ID
             fallback_id = str(uuid.uuid4())
             self.current_conversation_id = fallback_id
             return fallback_id
@@ -179,7 +175,6 @@ class ContextManager:
             return
         
         try:
-            # Get current context
             context = await self.get_context(conversation_id)
             
             # Update history and apply summarization when long
@@ -223,7 +218,6 @@ class ContextManager:
             
             logger.info(f"[CONTEXT] Updated history: now has {len(context['history'])} messages")
             
-            # Update context fields from AI response
             context["last_intent"] = ai_response.get("intent")
             context["expecting_followup"] = ai_response.get("expecting_followup", False)
 
@@ -238,7 +232,6 @@ class ContextManager:
             else:
                 self._clear_pending_clarification(context)
             
-            # Extract entities from commands
             entities = []
             for cmd in ai_response.get("commands", []):
                 params = cmd.get("params", {})
@@ -250,7 +243,6 @@ class ContextManager:
             if entities:
                 context["last_entities"] = entities
             
-            # Update last action
             if ai_response.get("commands"):
                 context["last_action"] = ai_response["commands"][0].get("type")
             
@@ -287,10 +279,8 @@ class ContextManager:
             conversation_id = await self.start_conversation(mode="voice")
             
         try:
-            # Get current context
             context = await self.get_context(conversation_id)
             
-            # Append message to history
             import json
             assistant_payload = {
                 "intent": "system_alert",
@@ -328,11 +318,9 @@ class ContextManager:
             else:
                 self._clear_pending_clarification(context)
             
-            # Save to redis
             redis = await get_redis_client()
             await redis.save_context(conversation_id, context)
             
-            # Save to db in background
             try:
                 db = await get_db_client()
                 async def _save_injected_message():
@@ -484,7 +472,6 @@ class ContextManager:
         if context.get("expecting_followup"):
             return True
         
-        # Check for follow-up indicators
         followup_indicators = [
             "and ", "also ", "too ", "then ", "after that",
             "what about", "how about", "can you also"
@@ -692,7 +679,6 @@ class ContextManager:
         else:
             logger.warning(f"[CONTEXT] No conversation history found for conversation {context.get('conversation_id')}")
         
-        # Add current user message
         messages.append({"role": "user", "content": user_text})
         
         logger.info(f"[CONTEXT] Total messages being sent to AI: {len(messages)}")
@@ -708,14 +694,11 @@ class ContextManager:
         if not messages:
             return existing_summary
 
-        # Start with existing summary context
         parts: List[str] = []
         if existing_summary:
             parts.append(existing_summary.strip())
 
-        # Build a compact bullet-like summary of pairs
         highlights: List[str] = []
-        last_user = None
         for msg in messages:
             role = msg.get("role", "")
             content = (msg.get("content", "") or "").strip()
@@ -723,7 +706,6 @@ class ContextManager:
                 continue
             # Keep it short; prefer user asks and assistant confirmations/actions
             if role == "user":
-                last_user = content
                 if len(content) > 180:
                     content = content[:177] + "..."
                 highlights.append(f"User: {content}")
@@ -742,7 +724,6 @@ class ContextManager:
         if highlights:
             parts.append("; ".join(highlights))
 
-        # Merge and lightly normalize whitespace
         combined = " \n".join(p for p in parts if p)
         combined = " ".join(combined.split())
         return combined
@@ -849,7 +830,6 @@ class ContextManager:
         Fallback to last_entities if present.
         """
         text = (user_text or "").strip().lower()
-        # Quick patterns
         import re
         patterns = [
             r"(?:open|launch|start|run)\s+([^.,;\n]+)",
@@ -863,7 +843,6 @@ class ContextManager:
                 candidate = re.sub(r"\b(app|application|program|the|that|is|playing|music|audio|sound|my|game|browser)\b", "", candidate).strip()
                 if candidate:
                     return candidate
-        # Fallback to last_entities
         last_entities = context.get("last_entities") or []
         if last_entities:
             return str(last_entities[-1]).lower()
@@ -915,7 +894,6 @@ class ContextManager:
             return True
 
 
-# Global context manager instance
 _context_manager: Optional[ContextManager] = None
 
 

@@ -57,7 +57,6 @@ export const useWebSpeech = ({ onResult, onEnd, onError, onStart }) => {
       setRecognition(rec);
       
       return () => {
-        // Cleanup the old instance when unmounting
         rec.onstart = null;
         rec.onresult = null;
         rec.onerror = null;

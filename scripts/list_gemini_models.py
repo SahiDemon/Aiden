@@ -5,10 +5,8 @@ import google.generativeai as genai
 import os
 from dotenv import load_dotenv
 
-# Load environment variables
 load_dotenv()
 
-# Configure with your API key
 api_key = os.getenv("GEMINI_API_KEY")
 if not api_key:
     print("Error: GEMINI_API_KEY not found in .env file")
@@ -20,7 +18,6 @@ print("Available Gemini Models:")
 print("=" * 80)
 
 try:
-    # List all available models
     models = genai.list_models()
     
     for model in models:
@@ -38,7 +35,6 @@ except Exception as e:
     print(f"Error listing models: {e}")
     print("\nTrying alternative method...")
     
-    # Try getting specific models
     try:
         test_models = [
             "gemini-pro",

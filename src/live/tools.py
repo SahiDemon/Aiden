@@ -221,8 +221,6 @@ def unsafe_text(command: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-
-# ---- strict server-side parameter checks -----------------------------------------------------
 # Schemas sent to Gemini are advisory. The executor reaches shells (AppLauncher falls back to
 # Popen(shell=True) for unknown names), so every model-controlled value is validated here.
 _PLAIN_NAME = re.compile(r"^[A-Za-z0-9_ .+\-]{1,64}$", re.ASCII)
@@ -367,8 +365,6 @@ def check_command(command: Dict[str, Any], nested: bool = False) -> Optional[str
     return None
 
 
-
-# ---- launch_app: only names that resolve to a known app ever reach the executor ------------------
 # AppLauncher falls back to Popen(name, shell=True) for names it cannot find, so a raw model string
 # ("shutdown -s -t 0") would run. Resolution happens here, and the canonical name is what is executed.
 _BINARY_DENYLIST = {

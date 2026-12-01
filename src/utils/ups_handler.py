@@ -50,7 +50,6 @@ class UPSEventHandler:
 
         await self.tts.speak(expressionize(message, "warning"))
         
-        # Mark waiting for response
         self.waiting_for_response = True
         
         # Inject context so the LLM knows what we just asked
@@ -90,7 +89,6 @@ class UPSEventHandler:
             elapsed_minutes: Minutes elapsed on battery power
         """
         logger.warning(f"handle_battery_critical called but no longer used (elapsed: {elapsed_minutes} min)")
-        pass
     
     async def handle_shutdown_request(self, force: bool = False, reason: str = "unknown"):
         """
@@ -104,7 +102,6 @@ class UPSEventHandler:
         
         self.waiting_for_response = False
         
-        # Cancel timeout task
         if self.shutdown_task:
             self.shutdown_task.cancel()
             self.shutdown_task = None
@@ -115,7 +112,6 @@ class UPSEventHandler:
         else:
             await self.tts.play_sound("success")
 
-        # Cool shutdown message
         if force and reason == "critical_voltage":
             message = (
                 "Battery voltage is critically low, so I'm shutting the system down now to protect it."
@@ -270,7 +266,6 @@ class UPSEventHandler:
         
         Time-based alerts handle the countdown automatically
         """
-        pass
     
     async def _initial_response_timeout(self):
         """
@@ -396,7 +391,6 @@ class UPSEventHandler:
         return self.waiting_for_response
 
 
-# Global instance
 _ups_handler: Optional[UPSEventHandler] = None
 
 

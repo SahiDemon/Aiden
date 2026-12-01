@@ -42,7 +42,6 @@ _FRAME_SAMPLES = int(_SAMPLE_RATE * _FRAME_MS / 1000)  # 1 280
 _FORMAT = pyaudio.paInt16
 _CHANNELS = 1
 
-# Supervisor constants
 _MAX_RAPID_RESTARTS = 5
 _RAPID_RESTART_WINDOW = 60  # seconds
 
@@ -197,9 +196,7 @@ class OpenWakeWordDetector:
             logger.warning("OpenWakeWord: ignoring invalid profile %s: %s", path, exc)
             return {}
 
-    # ------------------------------------------------------------------
     # Public API (mirrors PorcupineWakeWordDetector)
-    # ------------------------------------------------------------------
 
     def start(self) -> None:
         """Start the detector in a background supervisor thread."""
@@ -259,9 +256,6 @@ class OpenWakeWordDetector:
     def is_running(self) -> bool:
         return self._running and (self._thread is not None) and self._thread.is_alive()
 
-    # ------------------------------------------------------------------
-    # Internal
-    # ------------------------------------------------------------------
 
     def _load_model(self) -> None:
         """Import and initialise the openWakeWord Model."""

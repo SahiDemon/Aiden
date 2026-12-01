@@ -3,7 +3,6 @@ Neon DB Client
 Async PostgreSQL database client using SQLAlchemy
 """
 import asyncio
-import logging
 import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from typing import Optional, List, Dict, Any
@@ -14,7 +13,7 @@ from sqlalchemy import text, func
 from sqlalchemy.exc import IntegrityError
 
 # CRITICAL: Import event loop policy FIRST
-from src.utils.event_loop import ensure_selector_event_loop
+from src.utils.event_loop import ensure_selector_event_loop  # noqa: F401  (importing it sets the Windows event loop policy)
 from src.database.models import Base, Conversation, Message, CommandHistory, UserPreferences, ScheduledTimer
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
@@ -61,7 +60,6 @@ class NeonDBClient:
                 connect_args=connect_args
             )
             
-            # Create session maker
             self.session_maker = async_sessionmaker(
                 self.engine,
                 class_=AsyncSession,
@@ -69,7 +67,6 @@ class NeonDBClient:
             )
             
             logger.info("Testing Neon DB connection...")
-            # Test connection with timeout
             try:
                 await asyncio.wait_for(self._test_connection(), timeout=60)
             except Exception as test_error:
@@ -181,7 +178,6 @@ class NeonDBClient:
                 await session.rollback()
                 raise
     
-    # Conversation operations
     async def create_conversation(
         self,
         user_id: str = "default",
@@ -290,7 +286,6 @@ class NeonDBClient:
             if conv:
                 await session.delete(conv)
 
-    # Message operations
     async def add_message(
         self,
         conversation_id: str,
@@ -346,7 +341,6 @@ class NeonDBClient:
             )
             return result.scalars().all()
     
-    # Command history operations
     async def log_command(
         self,
         command_type: str,
@@ -387,7 +381,6 @@ class NeonDBClient:
             result = await session.execute(query)
             return result.scalars().all()
     
-    # User preferences operations
     async def get_user_preferences(self, user_id: str = "default") -> Optional[UserPreferences]:
         """Get user preferences"""
         async with self.session() as session:
@@ -424,7 +417,6 @@ class NeonDBClient:
             await session.refresh(prefs)
             return prefs
     
-    # Timer operations
     async def create_timer(
         self,
         action: str,
@@ -539,7 +531,6 @@ class NeonDBClient:
             return False
 
 
-# Global client instance
 _db_client: Optional[NeonDBClient] = None
 _db_connect_lock = asyncio.Lock()
 

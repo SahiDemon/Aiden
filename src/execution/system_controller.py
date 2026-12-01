@@ -118,7 +118,6 @@ class SystemController:
     async def empty_recycle_bin(self) -> bool:
         """Empty the Windows Recycle Bin"""
         try:
-            # Use PowerShell to empty recycle bin
             # Note: Clear-RecycleBin returns exit code 0 even when recycle bin is already empty
             command = 'powershell -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"'
             logger.info("Emptying recycle bin...")
@@ -214,7 +213,6 @@ class SystemController:
         success, _, stderr = self._run_command(command)
         if not success:
             logger.error(f"Failed to set Wi-Fi state: {stderr}")
-            hint = " Failed to set Wi-Fi {action}. Try running Aiden as administrator."
             message = f"Failed to set Wi-Fi {action}."
             if "access is denied" in (stderr or "").lower() or not stderr:
                 message += " Please run Aiden with administrator permissions."
@@ -474,7 +472,6 @@ class SystemController:
                             selected_device = s
                             break
                             
-                # Fallback to first
                 if not selected_device:
                     selected_device = speakers[0]
 
@@ -613,7 +610,6 @@ class SystemController:
         return True, payload
 
 
-# Global instance
 _system_controller: Optional[SystemController] = None
 
 

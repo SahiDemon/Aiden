@@ -5,7 +5,6 @@ Supports automatic API key rotation on rate limit errors
 """
 import asyncio
 import json
-import logging
 import time
 from typing import Dict, List, Optional, Any
 import google.generativeai as genai
@@ -99,7 +98,6 @@ class GeminiClient:
     def _is_rate_limit_error(self, error: Exception) -> bool:
         """Check if error is a rate limit/quota error"""
         error_str = str(error).lower()
-        error_type = type(error).__name__
         
         # Check for ResourceExhausted (rate limit) or InvalidArgument (bad key)
         if isinstance(error, (google_exceptions.ResourceExhausted, google_exceptions.InvalidArgument)):
@@ -142,7 +140,6 @@ class GeminiClient:
             logger.warning("Only one API key available, cannot rotate")
             return False
         
-        # Move to next key
         self.current_key_index = (self.current_key_index + 1) % len(self.api_keys)
         self._configure_client()
         self.key_rotated = True
@@ -169,15 +166,6 @@ class GeminiClient:
     async def _save_working_key_index(self, index: int):
         """Deliberately a no-op: the primary key is always preferred (see initialize())."""
         return
-        try:
-            from src.database.redis_client import get_redis_client
-            redis = await get_redis_client()
-            # Save with no expiration (persist until changed)
-            await redis.set("gemini:working_key_index", str(index))
-            logger.debug(f"Saved working API key index to Redis: {index + 1}")
-        except Exception as e:
-            logger.debug(f"Could not save working key index to Redis: {e}")
-    
 
     async def chat(self, messages: List[Dict[str, str]], use_json_format: bool = True) -> Optional[Dict[str, Any]]:
         """
@@ -198,7 +186,6 @@ class GeminiClient:
         
         for attempt in range(max_retries):
             try:
-                # Extract system prompt and user messages
                 system_prompts = []
                 conversation = []
                 
@@ -210,7 +197,6 @@ class GeminiClient:
                     elif msg["role"] == "assistant":
                         conversation.append({"role": "model", "parts": [msg["content"]]})
                 
-                # Get the last user message
                 if not conversation:
                     logger.error("No user messages found in conversation")
                     return None
@@ -222,10 +208,8 @@ class GeminiClient:
                 # Generate response - use appropriate model based on format
                 model = self.model_json if use_json_format else self.model_text
                 
-                # Combine all system prompts
                 full_system_prompt = "\n\n".join(system_prompts)
                 
-                # Build history string
                 history_text = ""
                 if len(conversation) > 1:
                     history_text = "Conversation History:\n"
@@ -255,7 +239,6 @@ class GeminiClient:
                         "update_context": False
                     }
                 else:
-                    # Parse JSON response
                     result = self._parse_json_response(response.text)
                 
                 if result and (rotated_this_request or self.current_key_index != self.initial_key_index):
@@ -274,7 +257,6 @@ class GeminiClient:
                 if self._is_rate_limit_error(e):
                     logger.warning(f"Rate limit error detected (attempt {attempt + 1}/{max_retries}): {e}")
                     
-                    # Try to rotate to next key
                     if self._rotate_api_key():
                         rotated_this_request = True
                         logger.info(f"Retrying with new API key (key {self.current_key_index + 1})")
@@ -369,7 +351,6 @@ class GeminiClient:
         }
 
 
-# Global instance
 _gemini_client: Optional[GeminiClient] = None
 
 

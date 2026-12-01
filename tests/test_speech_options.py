@@ -66,8 +66,6 @@ def write_voices(path, voices, **extra):
     path.write_text(json.dumps({"gemini": {"voices": voices, **extra}}), encoding="utf-8")
 
 
-# ---- options -------------------------------------------------------------
-
 def test_options_shape_and_file_source_wins(env, monkeypatch):
     write_voices(env.path, [{"id": "Fola", "gender": "female", "note": "Clear"}, "Puck"])
 
@@ -188,8 +186,6 @@ def test_edge_rate_steps_are_distinct_and_default_is_unchanged():
 def test_options_never_contain_the_api_key(env):
     assert SECRET not in client().get("/api/v1/speech/options").text
 
-
-# ---- preview -------------------------------------------------------------
 
 @pytest.fixture
 def gemini_calls(monkeypatch):
@@ -409,8 +405,6 @@ def test_edge_preview_network_failure_is_a_json_error(env, monkeypatch):
     r = client().post("/api/v1/speech/preview", json={"provider": "edge", "voice": "en-US-AvaNeural"})
     assert r.status_code == 504 and r.json()["error"] == "network"
 
-
-# ---- access control ------------------------------------------------------
 
 def test_routes_follow_the_same_access_rules_as_other_routes(env, gemini_calls):
     write_voices(env.path, ["Fola"])

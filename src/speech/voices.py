@@ -63,10 +63,6 @@ STATIC_EDGE_VOICES: List[Dict[str, str]] = [
 ]
 
 
-# --------------------------------------------------------------------------
-# Edge rate
-# --------------------------------------------------------------------------
-
 def edge_rate_string(rate: Any) -> str:
     """Map a speed multiplier (1.0 = normal) to Edge's ``+N%`` rate string.
 
@@ -79,10 +75,6 @@ def edge_rate_string(rate: Any) -> str:
     percent = max(-50, min(50, round((value - 1.0) * 100)))
     return f"{percent:+d}%"
 
-
-# --------------------------------------------------------------------------
-# Gemini voices
-# --------------------------------------------------------------------------
 
 def _clean(value: Any, limit: int = 120) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]

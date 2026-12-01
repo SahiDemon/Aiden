@@ -2,8 +2,6 @@
 Global Hotkey Listener
 Migrated from utils/hotkey_listener.py with improvements
 """
-import asyncio
-import logging
 import threading
 from typing import Callable, Optional
 from pynput import keyboard
@@ -73,10 +71,8 @@ class HotkeyListener:
         self.on_activation = on_activation
         self.hotkey_override = hotkey_override
         
-        # Parse hotkey combination
         self.hotkey_combo = self._parse_hotkey()
         
-        # Listener
         self.listener = None
         self.is_running = False
         
@@ -133,7 +129,6 @@ class HotkeyListener:
             else:
                 logger.warning(f"Unknown hotkey part: '{part}'")
         
-        # Validate we have at least a key
         if result['key'] is None:
             logger.error(f"Invalid hotkey configuration: '{hotkey_str}' - no valid key found, using default space")
             result['key'] = keyboard.Key.space
@@ -161,7 +156,6 @@ class HotkeyListener:
         logger.debug("Starting hotkey listener...")
         self.is_running = True
         
-        # Track pressed modifiers
         self.pressed_modifiers = set()
         
         def on_press(key):
@@ -169,7 +163,6 @@ class HotkeyListener:
             if not self.is_running:
                 return
             
-            # Track modifier keys
             if key in [keyboard.Key.ctrl_l, keyboard.Key.ctrl_r, keyboard.Key.ctrl]:
                 self.pressed_modifiers.add('ctrl')
             elif key in [keyboard.Key.shift, keyboard.Key.shift_l, keyboard.Key.shift_r]:
@@ -190,7 +183,6 @@ class HotkeyListener:
         
         def on_release(key):
             """Key release handler"""
-            # Track modifier releases
             if key in [keyboard.Key.ctrl_l, keyboard.Key.ctrl_r, keyboard.Key.ctrl]:
                 self.pressed_modifiers.discard('ctrl')
             elif key in [keyboard.Key.shift, keyboard.Key.shift_l, keyboard.Key.shift_r]:
@@ -198,7 +190,6 @@ class HotkeyListener:
             elif key in [keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.alt]:
                 self.pressed_modifiers.discard('alt')
         
-        # Start listener in background thread
         self.listener = keyboard.Listener(
             on_press=on_press,
             on_release=on_release
@@ -224,7 +215,6 @@ class HotkeyListener:
             threading.Thread(target=self.on_activation, daemon=True).start()
 
 
-# Global instance
 _hotkey_listener: Optional[HotkeyListener] = None
 
 

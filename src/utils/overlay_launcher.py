@@ -3,7 +3,6 @@ Overlay Launcher - Automatically launches the Electron overlay when Aiden starts
 """
 import os
 import subprocess
-import sys
 from pathlib import Path
 from typing import Optional
 import psutil
@@ -86,7 +85,6 @@ class OverlayLauncher:
         self._kill_existing_overlays()
         
         try:
-            # Use electron to run the built app
             if os.name == 'nt':  # Windows
                 electron_path = self.overlay_dir / "node_modules" / ".bin" / "electron.cmd"
             else:  # Linux/Mac
@@ -99,7 +97,6 @@ class OverlayLauncher:
             
             logger.info(f"Starting overlay from {self.overlay_dir}...")
             
-            # Start electron process in the background
             if os.name == 'nt':  # Windows
                 self.process = subprocess.Popen(
                     [str(electron_path), "."],
@@ -128,13 +125,11 @@ class OverlayLauncher:
     
     def stop(self):
         """Stop the overlay application"""
-        # First stop our tracked process
         if self.process:
             try:
                 logger.info("Stopping overlay...")
                 self.process.terminate()
                 
-                # Wait for process to terminate
                 try:
                     self.process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
@@ -151,7 +146,6 @@ class OverlayLauncher:
         self._kill_existing_overlays()
 
 
-# Global singleton instance
 _overlay_launcher: Optional[OverlayLauncher] = None
 
 

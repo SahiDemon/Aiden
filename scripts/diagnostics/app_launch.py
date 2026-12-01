@@ -1,17 +1,13 @@
 import os
-import subprocess
 import winreg
 from difflib import get_close_matches
 import json
-import time
 import glob
-import shutil
 from pathlib import Path
 
 
 APP_CACHE_PATH = Path(__file__).resolve().parents[2] / "src" / "temp" / "app_cache.json"
 
-# ---------- Helper: locate executable ----------
 def find_executable_in_path(app_name):
     for path_dir in os.environ["PATH"].split(os.pathsep):
         exe = os.path.join(path_dir, app_name + ".exe")
@@ -20,7 +16,6 @@ def find_executable_in_path(app_name):
     return None
 
 
-# ---------- Step 1: Built-in Windows apps ----------
 def builtin_apps():
     system32 = os.path.join(os.environ["WINDIR"], "System32")
     builtin = {
@@ -33,7 +28,6 @@ def builtin_apps():
     return {k: {"display_name": k.title(), "install_path": os.path.dirname(v), "exe_path": v} for k, v in builtin.items()}
 
 
-# ---------- Step 2: Registry-based apps ----------
 def get_registry_apps():
     apps = {}
     registry_paths = [
@@ -66,7 +60,6 @@ def get_registry_apps():
     return apps
 
 
-# ---------- Step 3: Start menu shortcuts ----------
 def get_startmenu_apps():
     shortcuts = {}
     start_paths = [
@@ -84,7 +77,6 @@ def get_startmenu_apps():
     return shortcuts
 
 
-# ---------- Step 4: Merge all ----------
 def build_app_index():
     apps = {}
     apps.update(builtin_apps())
@@ -93,7 +85,6 @@ def build_app_index():
     return apps
 
 
-# ---------- Step 5: Save/load ----------
 def cache_apps(apps):
     APP_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     with APP_CACHE_PATH.open("w", encoding="utf-8") as f:
@@ -106,7 +97,6 @@ def load_cached_apps():
     return None
 
 
-# ---------- Step 6: Search ----------
 def find_app(name, apps):
     name = name.lower()
     matches = get_close_matches(name, list(apps.keys()), n=8, cutoff=0.3)
@@ -124,7 +114,6 @@ def find_app(name, apps):
     return None, None
 
 
-# ---------- Step 7: Launch ----------
 def launch_app(app):
     exe = app.get("exe_path")
     name = app["display_name"]
@@ -134,7 +123,6 @@ def launch_app(app):
         os.startfile(exe)
         return
 
-    # Try finding .exe inside install path
     install_path = app.get("install_path", "")
     if install_path and os.path.exists(install_path):
         for root, _, files in os.walk(install_path):
@@ -145,7 +133,6 @@ def launch_app(app):
                     os.startfile(exe)
                     return
 
-    # Try global PATH
     exe_from_path = find_executable_in_path(name)
     if exe_from_path:
         print(f"🚀 Launching {name}...\n{exe_from_path}")
@@ -155,7 +142,6 @@ def launch_app(app):
     print(f"⚠️ Could not launch {name}.")
 
 
-# ---------- Step 8: Main CLI ----------
 def main():
     print("🧠 Windows App Launcher (Fully Fixed)")
     print("------------------------------------")

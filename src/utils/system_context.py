@@ -8,7 +8,6 @@ import winreg
 import glob
 import psutil
 import json
-import logging
 from itertools import islice
 from typing import Dict, List, Any, Optional, Tuple
 from pathlib import Path
@@ -40,7 +39,6 @@ class SystemContextProvider:
         Returns:
             Dictionary of app_name -> {display_name, install_path, exe_path}
         """
-        # Try Redis cache first
         if not force_refresh:
             try:
                 redis = await get_redis_client()
@@ -51,7 +49,6 @@ class SystemContextProvider:
             except Exception as e:
                 logger.debug(f"Redis cache miss for installed apps: {e}")
         
-        # Try file cache
         if not force_refresh and os.path.exists(self.CACHE_FILE):
             try:
                 import time
@@ -60,7 +57,6 @@ class SystemContextProvider:
                     with open(self.CACHE_FILE, 'r', encoding='utf-8') as f:
                         cached_data = json.load(f)
                         logger.debug("Using cached installed apps from file")
-                        # Save to Redis too
                         try:
                             redis = await get_redis_client()
                             await redis.set("system:installed_apps", json.dumps(cached_data), ex=self.CACHE_TTL)
@@ -70,7 +66,6 @@ class SystemContextProvider:
             except Exception as e:
                 logger.debug(f"File cache read failed: {e}")
         
-        # Perform scan
         logger.info("Scanning installed applications...")
         apps = {}
         
@@ -86,7 +81,6 @@ class SystemContextProvider:
         
         logger.info(f"Found {len(apps)} installed applications")
         
-        # Cache results
         try:
             os.makedirs(os.path.dirname(self.CACHE_FILE), exist_ok=True)
             with open(self.CACHE_FILE, 'w', encoding='utf-8') as f:
@@ -94,7 +88,6 @@ class SystemContextProvider:
         except Exception as e:
             logger.warning(f"Failed to write app cache file: {e}")
         
-        # Cache in Redis
         try:
             redis = await get_redis_client()
             await redis.set("system:installed_apps", json.dumps(apps), ex=self.CACHE_TTL)
@@ -151,7 +144,6 @@ class SystemContextProvider:
                         install_path = ""
                         exe_path = ""
                         
-                        # Try InstallLocation
                         try:
                             install_path = winreg.QueryValueEx(subkey, "InstallLocation")[0]
                         except FileNotFoundError:
@@ -421,11 +413,9 @@ class SystemContextProvider:
         apps = await self.get_installed_apps()
         app_name_lower = app_name.lower().strip()
         
-        # Try exact match first
         if app_name_lower in apps:
             return apps[app_name_lower]
         
-        # Try fuzzy match
         from difflib import get_close_matches
         matches = get_close_matches(app_name_lower, apps.keys(), n=1, cutoff=0.6)
         
@@ -494,7 +484,6 @@ class SystemContextProvider:
         return matches
 
 
-# Global instance
 _system_context: Optional[SystemContextProvider] = None
 
 

@@ -1,5 +1,4 @@
-import asyncio
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import patch
 import pytest
 from src.utils.media_idle_monitor import MediaIdleMonitor
 

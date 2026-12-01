@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pygame
 
-# Ensure src is in python path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 async def run_diagnostics():
@@ -61,7 +60,6 @@ async def run_diagnostics():
             print(f"  - Joystick {i}: {js.get_name()}")
             print(f"    Axes: {js.get_numaxes()}, Buttons: {js.get_numbuttons()}, Hats: {js.get_numhats()}")
             
-            # Print current state of axes
             axes_vals = []
             for a in range(js.get_numaxes()):
                 val = js.get_axis(a)

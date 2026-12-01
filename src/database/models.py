@@ -4,8 +4,8 @@ SQLAlchemy models for conversations, messages, commands, and preferences
 """
 import uuid
 from datetime import datetime
-from typing import Dict, Any, Optional
-from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey, JSON
+from typing import Dict, Any
+from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import declarative_base, relationship
 
@@ -22,7 +22,6 @@ class Conversation(Base):
     ended_at = Column(DateTime, nullable=True)
     mode = Column(String(20), nullable=False, default="voice")  # voice, text, hotkey
     
-    # Relationships
     messages = relationship("Message", back_populates="conversation", cascade="all, delete-orphan")
     
     def to_dict(self) -> Dict[str, Any]:
@@ -46,7 +45,6 @@ class Message(Base):
     timestamp = Column(DateTime, nullable=False, default=datetime.utcnow)
     extra_data = Column(JSONB, nullable=True)  # Additional data (intent, commands, etc.) - renamed from metadata
     
-    # Relationships
     conversation = relationship("Conversation", back_populates="messages")
     
     def to_dict(self) -> Dict[str, Any]:

@@ -65,8 +65,8 @@ def inspect_audio_devices() -> Tuple[bool, List[str], List[str]]:
         return False, ["pycaw library not available"], triggers
 
     try:
-        from pycaw.pycaw import AudioUtilities, AudioDevice, AudioSession, IAudioMeterInformation
-        from pycaw.constants import EDataFlow, DEVICE_STATE, AudioSessionState
+        from pycaw.pycaw import AudioUtilities, AudioSession, IAudioMeterInformation
+        from pycaw.constants import EDataFlow, DEVICE_STATE
         from pycaw.api.audiopolicy import IAudioSessionManager2, IAudioSessionControl2
         from comtypes import CLSCTX_ALL, cast, POINTER
 

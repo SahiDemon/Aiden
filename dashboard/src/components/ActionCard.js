@@ -42,7 +42,6 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 
 const ActionCard = ({ action, onItemClick }) => {
-  // Add validation for action prop
   if (!action || typeof action !== 'object') {
     console.error('ActionCard: Invalid action prop:', action);
     return (
@@ -60,7 +59,6 @@ const ActionCard = ({ action, onItemClick }) => {
     );
   }
 
-  // Ensure required properties exist
   const safeAction = {
     type: action.type || 'unknown',
     title: action.title || 'Unknown Action',
@@ -120,7 +118,6 @@ const ActionCard = ({ action, onItemClick }) => {
     
     const name = item.name ? item.name.toLowerCase() : (typeof item === 'string' ? item.toLowerCase() : '');
     
-    // App icons
     if (name.includes('chrome') || name.includes('browser')) return <Web />;
     if (name.includes('code') || name.includes('vscode')) return <Code />;
     if (name.includes('notepad') || name.includes('text')) return <Description />;
@@ -130,7 +127,6 @@ const ActionCard = ({ action, onItemClick }) => {
     if (name.includes('game')) return <Games />;
     if (name.includes('setting') || name.includes('control')) return <Settings />;
     
-    // Default icons
     if (safeAction.type === 'project_list') return <Folder />;
     return <Launch />;
   };
@@ -163,7 +159,6 @@ const ActionCard = ({ action, onItemClick }) => {
     }
   };
 
-  // Render enhanced app list with categories
   const renderEnhancedAppList = () => {
     const categories = safeAction.categories;
     const recentApps = safeAction.recent_apps;

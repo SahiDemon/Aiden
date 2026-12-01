@@ -3,15 +3,14 @@ FastAPI Server for Aiden
 REST API + WebSocket for real-time communication with dashboard
 """
 import asyncio
-import logging
-from typing import Dict, Any, List, Optional, Callable
+from typing import Dict, Any, Optional, Callable
 from datetime import datetime
 from contextlib import asynccontextmanager
 
 # CRITICAL: Import event loop policy FIRST
-from src.utils.event_loop import ensure_selector_event_loop
+from src.utils.event_loop import ensure_selector_event_loop  # noqa: F401  (importing it sets the Windows event loop policy)
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Query
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -36,7 +35,6 @@ from src.core.runtime_refresh import refresh_runtime_components
 
 logger = get_logger(__name__)
 
-# Global voice activation callback
 _voice_activation_callback: Optional[Callable] = None
 
 def set_voice_activation_callback(callback: Callable):
@@ -44,7 +42,6 @@ def set_voice_activation_callback(callback: Callable):
     global _voice_activation_callback
     _voice_activation_callback = callback
 
-# Pydantic models for requests/responses
 class MessageRequest(BaseModel):
     message: str
     input_type: str = "text"
@@ -77,7 +74,6 @@ class TimerCancelRequest(BaseModel):
     action: Optional[str] = None
     user_id: str = "default"
 
-# WebSocket connection manager
 class ConnectionManager:
     def __init__(self):
         self.active_connections: Dict[str, WebSocket] = {}
@@ -155,7 +151,6 @@ class ConnectionManager:
             try:
                 await connection.send_json(message)
             except Exception:
-                # Find the client_id for the failed connection
                 for cid, ws in self.active_connections.items():
                     if ws is connection:
                         disconnected_clients.append(cid)
@@ -179,13 +174,11 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
-# Lifespan context manager for startup/shutdown
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Handle startup and shutdown events"""
     logger.info("Starting Aiden API server...")
     
-    # Initialize services
     try:
         logger.info("Initializing Neon DB client...")
         await get_db_client()
@@ -209,13 +202,11 @@ async def lifespan(app: FastAPI):
         logger.info("Initializing ESP32 client...")
         esp32_client = await get_esp32_client()
         
-        # Connect ESP32 to command executor
         from src.execution.command_executor import get_command_executor
         executor = get_command_executor()
         executor.set_esp32_client(esp32_client)
         logger.info("ESP32 client connected to command executor")
         
-        # Start the WebSocket cleanup task
         manager.start_cleanup_task()
         
         logger.info("All services initialized successfully")
@@ -226,7 +217,6 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # Cleanup on shutdown
     logger.info("Shutting down Aiden API server...")
     try:
         await shutdown_live()
@@ -240,7 +230,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error closing services: {e}")
 
-# Create FastAPI app
 app = FastAPI(
     title="Aiden AI Assistant API",
     description="API for Aiden voice assistant with context-aware conversations",
@@ -280,15 +269,15 @@ from src.api.live import router as live_router, shutdown_live
 app.include_router(live_router)
 from src.api.speech_options import router as speech_options_router
 app.include_router(speech_options_router)
+from src.api.passkey_routes import router as passkey_router
+app.include_router(passkey_router)
 
-# ===== REST API Endpoints =====
 
 @app.get("/api/v1/health")
 async def health_check():
     """Comprehensive health check endpoint"""
     settings = get_settings()
     
-    # Check service health
     services_health = {
         "database": False,
         "redis": False,
@@ -297,30 +286,29 @@ async def health_check():
     }
     
     try:
-        db = await get_db_client()
+        await get_db_client()
         services_health["database"] = True
     except Exception:
         pass
     
     try:
-        redis = await get_redis_client()
+        await get_redis_client()
         services_health["redis"] = True
     except Exception:
         pass
     
     try:
-        groq = await get_groq_client()
+        await get_groq_client()
         services_health["ai"] = True
     except Exception:
         pass
     
     try:
-        esp32 = await get_esp32_client()
+        await get_esp32_client()
         services_health["esp32"] = settings.esp32.enabled
     except Exception:
         pass
     
-    # Determine overall status
     all_healthy = all(services_health.values())
     status = "healthy" if all_healthy else "degraded"
     
@@ -332,17 +320,124 @@ async def health_check():
         "timestamp": datetime.now().isoformat()
     }
 
+class ConfirmationDecision(BaseModel):
+    approved: bool
+    credential: Optional[Dict[str, Any]] = None  # passkey assertion from the phone
+
+
+def _passkey_required_for(http_request: Request) -> bool:
+    from src.api.passkeys import get_passkey_service
+    from src.execution.remote_confirmation import is_local_origin
+
+    local = is_local_origin(http_request.scope.get("state", {}).get("access_origin"))
+    return (not local) and get_passkey_service().enrolled
+
+
+@app.get("/api/v1/confirmations")
+async def list_confirmations(http_request: Request):
+    """Dangerous remote commands waiting for the user's approval (so a reconnecting phone sees them)."""
+    from src.api.passkeys import get_passkey_service
+    from src.execution.remote_confirmation import get_remote_confirmations
+    needs_passkey = get_passkey_service().enrolled
+    items = [{**item, "requires_passkey": needs_passkey} for item in get_remote_confirmations().pending()]
+    return {"success": True, "confirmations": items}
+
+
+@app.post("/api/v1/confirmations/{confirmation_id}/challenge")
+async def confirmation_challenge(confirmation_id: str):
+    """One-time passkey challenge for approving this exact held request."""
+    from src.api.passkeys import PasskeyError, get_passkey_service
+    from src.execution.remote_confirmation import get_remote_confirmations
+
+    if get_remote_confirmations().peek(confirmation_id) is None:
+        raise HTTPException(status_code=404, detail="That confirmation is no longer available.")
+    try:
+        return {"success": True, "options": get_passkey_service().begin_assertion(confirmation_id)}
+    except PasskeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/v1/confirmations/{confirmation_id}")
+async def decide_confirmation(confirmation_id: str, decision: ConfirmationDecision, http_request: Request, response: Response):
+    """Approve or cancel a held command. Single use; runs exactly what was stored.
+
+    From a remote device with a registered passkey, approving needs a fresh passkey assertion;
+    a good one also opens the approval window so the next dangerous commands do not prompt.
+    """
+    from src.api.passkey_routes import set_grant_cookie
+    from src.api.passkeys import PasskeyError, get_passkey_service
+    from src.core.assistant import get_assistant
+    from src.execution.command_executor import get_command_executor
+    from src.execution.remote_confirmation import get_remote_confirmations
+    from src.utils.audit import audit
+    from src.utils.websocket_broadcast import broadcast_message
+
+    store = get_remote_confirmations()
+    if store.peek(confirmation_id) is None:
+        raise HTTPException(status_code=404, detail="That confirmation is no longer available.")
+
+    if decision.approved and _passkey_required_for(http_request):
+        if not decision.credential:
+            raise HTTPException(status_code=401, detail="Verify with your passkey to approve this.")
+        service = get_passkey_service()
+        try:
+            service.verify_assertion(confirmation_id, decision.credential)
+        except PasskeyError as exc:
+            audit("passkey_failed", confirmation=confirmation_id)
+            raise HTTPException(status_code=403, detail=str(exc))
+        set_grant_cookie(response, http_request, service.issue_grant(), service.grant_seconds)
+        audit("passkey_verified", confirmation=confirmation_id)
+        logger.warning("Passkey verified; approval window open for %.0fs", service.grant_seconds)
+
+    pending = store.pop(confirmation_id)
+    if pending is None:
+        raise HTTPException(status_code=404, detail="That confirmation is no longer available.")
+    assistant = await get_assistant()
+    if pending.expired():
+        message = f"That request to {pending.summary} expired, so I didn't do it."
+        await broadcast_message("confirmation_result", {"id": pending.id, "approved": False, "expired": True})
+        await assistant._broadcast_assistant_message(message, "web_text", None)
+        raise HTTPException(status_code=410, detail=message)
+    if not decision.approved:
+        message = f"Okay, I won't {pending.summary}."
+        logger.info("Remote confirmation %s cancelled: %s", pending.id, pending.summary)
+        audit("cancelled", confirmation=pending.id, what=pending.summary)
+        await broadcast_message("confirmation_result", {"id": pending.id, "approved": False})
+        await assistant._broadcast_assistant_message(message, "web_text", None)
+        return {"success": True, "approved": False, "message": message}
+
+    logger.warning("Remote confirmation %s approved: %s", pending.id, pending.summary)
+    audit("approved", confirmation=pending.id, what=pending.summary)
+    results = await get_command_executor().execute_multiple(pending.commands)
+    ok = bool(results) and all(result.get("success", False) for result in results)
+    message = f"Done: {pending.summary}." if ok else f"I tried to {pending.summary}, but it didn't work."
+    await broadcast_message("confirmation_result", {"id": pending.id, "approved": True, "success": ok})
+    await assistant._broadcast_assistant_message(message, "web_text", None)
+    return {"success": ok, "approved": True, "message": message}
+
+
 @app.post("/api/v1/conversation/message")
-async def send_message(request: MessageRequest):
+async def send_message(request: MessageRequest, http_request: Request):
     """
     Process a user message (text or voice)
     This will be the main entry point for command processing
     """
     try:
         from src.core.assistant import get_assistant
+        from src.execution.remote_confirmation import is_local_origin
         assistant = await get_assistant()
         source = "web_text" if request.source == "web" and request.input_type == "text" else request.source
         options = {"client_message_id": request.client_message_id} if request.client_message_id else {}
+        _origin = http_request.scope.get("state", {}).get("access_origin")
+        if not is_local_origin(_origin):
+            from src.api.passkey_routes import grant_seconds_left
+            from src.utils.audit import audit
+            _window = grant_seconds_left(http_request) > 0
+            audit("remote_message", origin=_origin, text=request.message, approval_window=_window)
+            if _window:
+                logger.info("Remote caller inside passkey approval window: dangerous commands run without a prompt")
+            else:
+                options["remote"] = True
         response_text = await assistant.handle_text_message(request.message, source=source, **options)
         return {
             "success": True,
@@ -395,12 +490,10 @@ async def get_system_status():
         cpu_percent = psutil.cpu_percent(interval=None)
         memory = psutil.virtual_memory()
         
-        # Redis stats
         redis = await get_redis_client()
         cache_stats = await redis.get_stats()
         
-        # Database stats
-        db = await get_db_client()
+        await get_db_client()
         # Get conversation count (simplified)
         
         return {
@@ -561,7 +654,6 @@ async def get_command_history(limit: int = 100):
         logger.error(f"Error getting command history: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-# ===== NEW Dashboard API Endpoints =====
 
 @app.get("/api/v1/settings")
 async def get_settings_endpoint():
@@ -672,7 +764,6 @@ async def delete_conversation(conversation_id: str):
 async def activate_voice():
     """Manually trigger voice activation"""
     try:
-        # Broadcast to WebSocket clients first
         await manager.broadcast({
             "type": "voice_activate",
             "timestamp": datetime.now().isoformat()
@@ -703,7 +794,6 @@ async def get_dashboard_stats():
     try:
         db = await get_db_client()
         
-        # Get fast SQL counts
         total_conversations = await db.count_conversations()
         total_commands = await db.count_commands()
         
@@ -731,7 +821,6 @@ async def get_esp32_devices():
                 "devices": []
             }
         
-        # For now, return single device
         # In future, this could support multiple devices
         return {
             "success": True,
@@ -746,7 +835,6 @@ async def get_esp32_devices():
         logger.error(f"Error getting ESP32 devices: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-# ===== Timer Endpoints =====
 
 @app.post("/api/v1/timers")
 async def create_timer(request: TimerCreateRequest):
@@ -757,7 +845,6 @@ async def create_timer(request: TimerCreateRequest):
         
         timer_scheduler = await get_timer_scheduler()
         
-        # Validate action
         valid_actions = ["shutdown", "restart", "sleep", "hibernate", "lock"]
         if request.action not in valid_actions:
             raise HTTPException(
@@ -843,14 +930,12 @@ async def cancel_timers(request: TimerCancelRequest):
         timer_scheduler = await get_timer_scheduler()
         
         if request.timer_id:
-            # Cancel specific timer
             success = await timer_scheduler.cancel_timer(request.timer_id)
             return {
                 "success": success,
                 "message": "Timer cancelled" if success else "Timer not found"
             }
         elif request.action:
-            # Cancel all timers for action
             count = await timer_scheduler.cancel_timers_by_action(request.action, request.user_id)
             return {
                 "success": True,
@@ -866,7 +951,6 @@ async def cancel_timers(request: TimerCancelRequest):
         logger.error(f"Error cancelling timers: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-# ===== WebSocket Endpoint =====
 
 @app.websocket("/api/v1/ws")
 async def websocket_endpoint(websocket: WebSocket):
@@ -879,7 +963,6 @@ async def websocket_endpoint(websocket: WebSocket):
     last_preview = 0.0
     
     try:
-        # Send initial connection message
         await manager.send_to_client(client_id, {
             "type": "connected",
             "message": "Connected to Aiden API",
@@ -891,7 +974,6 @@ async def websocket_endpoint(websocket: WebSocket):
             try:
                 data = await websocket.receive_json()
                 
-                # Handle different message types from client
                 message_type = data.get("type")
                 
                 match message_type:
@@ -959,7 +1041,6 @@ async def websocket_endpoint(websocket: WebSocket):
         await manager.disconnect(client_id)
         logger.info(f"WebSocket client {client_id} cleanup complete.")
 
-# ===== Static Files (Dashboard) =====
 
 # Serve React dashboard (if built)
 try:
@@ -1014,9 +1095,7 @@ async def broadcast_update(update_type: str, data: Dict[str, Any]):
     logger.debug(f"Broadcast data: {data}")
     await manager.broadcast(message)
 
-# ===== Server Lifecycle Functions =====
 
-# Global server instance and configuration
 _server = None
 _server_config = None
 
@@ -1027,7 +1106,6 @@ async def start_api_server():
     
     settings = get_settings()
     
-    # Check for SSL certificates for HTTPS support
     import os
     ssl_keyfile = "key.pem" if os.path.exists("key.pem") else None
     ssl_certfile = "cert.pem" if os.path.exists("cert.pem") else None
@@ -1048,7 +1126,6 @@ async def start_api_server():
     
     logger.info(f"API server starting on {settings.api.host}:{settings.api.port}")
     
-    # Give server time to start
     await asyncio.sleep(2)
 
 async def stop_api_server():

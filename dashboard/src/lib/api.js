@@ -30,7 +30,6 @@ class ApiClient {
     }
   }
 
-  // Live mode
   async getLiveStatus() {
     return this.request('/live/status')
   }
@@ -61,7 +60,6 @@ class ApiClient {
     return response.blob()
   }
 
-  // Settings
   async getSettings() {
     return this.request('/settings')
   }
@@ -77,7 +75,6 @@ class ApiClient {
     return this.request(`/settings/providers/models?provider=${encodeURIComponent(provider)}`)
   }
 
-  // Messaging
   async sendMessage(message, isVoice = false, clientMessageId) {
     return this.request('/conversation/message', {
       method: 'POST',
@@ -85,7 +82,6 @@ class ApiClient {
     })
   }
 
-  // Conversations
   async newConversation() {
     return this.request('/conversation/new', { method: 'POST' })
   }
@@ -112,7 +108,6 @@ class ApiClient {
     return this.request(`/conversation/history?limit=${limit}`)
   }
 
-  // ESP32 Devices
   async getDevices() {
     return this.request('/esp32/devices')
   }
@@ -135,7 +130,6 @@ class ApiClient {
     })
   }
 
-  // System Stats
   async getSystemStatus() {
     return this.request('/system/status')
   }
@@ -144,7 +138,48 @@ class ApiClient {
     return this.request('/health')
   }
 
-  // Active Timers
+  // Dangerous commands from remote devices wait here until Confirm is pressed
+  async decideConfirmation(id, approved, credential) {
+    return this.request(`/confirmations/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approved, ...(credential ? { credential } : {}) }) })
+  }
+
+  async confirmationChallenge(id) {
+    return this.request(`/confirmations/${encodeURIComponent(id)}/challenge`, { method: 'POST' })
+  }
+
+  // Phone passkey: set up from the PC (pairing code), then approve with fingerprint/face
+  async getPasskeyStatus() {
+    return this.request('/passkeys/status')
+  }
+
+  async createPairingCode() {
+    return this.request('/passkeys/pairing-code', { method: 'POST' })
+  }
+
+  async passkeyRegisterBegin(code) {
+    return this.request('/passkeys/register/begin', { method: 'POST', body: JSON.stringify({ code }) })
+  }
+
+  async passkeyRegisterFinish(session, credential, name) {
+    return this.request('/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ session, credential, name }) })
+  }
+
+  async removePasskey(id) {
+    return this.request(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  }
+
+  async getRemoteActivity() {
+    return this.request('/passkeys/activity')
+  }
+
+  async clearRemoteActivity() {
+    return this.request('/passkeys/activity', { method: 'DELETE' })
+  }
+
+  async revokeApprovals() {
+    return this.request('/passkeys/revoke-grants', { method: 'POST' })
+  }
+
   async getActiveTimers() {
     return this.request('/timers')
   }
@@ -155,7 +190,6 @@ class ApiClient {
     })
   }
 
-  // Voice Interaction
   async activateVoice() {
     return this.request('/voice/activate', {
       method: 'POST',

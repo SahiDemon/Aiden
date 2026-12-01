@@ -122,3 +122,33 @@ async def test_access_health_open_for_tunnel_probe():
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
         response = await http.get("/api/v1/health", headers={"Cf-Ray": "abc"})
     assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_remote_message_flood_is_rate_limited_but_local_is_not(monkeypatch):
+    monkeypatch.setattr("src.api.access_control.audit", lambda *a, **k: None)
+    app = FastAPI()
+    app.add_middleware(AccessControlMiddleware, policy=AccessPolicy(auth_token="s3cret"))
+
+    @app.post("/api/v1/conversation/message")
+    async def message():
+        return {"ok": True}
+
+    async def post(client, headers):
+        transport = httpx.ASGITransport(app=app, client=client)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            return [(await http.post("/api/v1/conversation/message", headers=headers)).status_code for _ in range(32)]
+
+    remote = await post(("203.0.113.9", 1), {"Cf-Ray": "x", "Authorization": "Bearer s3cret"})
+    assert remote[:30] == [200] * 30 and remote[30:] == [429, 429]
+    local = await post(("127.0.0.1", 1), {})
+    assert set(local) == {200}
+
+
+@pytest.mark.asyncio
+async def test_blocked_requests_are_audited(monkeypatch):
+    seen = []
+    monkeypatch.setattr("src.api.access_control.audit", lambda event, **fields: seen.append((event, fields)))
+    response = await call(build_app(), headers={"Cf-Connecting-Ip": "203.0.113.5"})
+    assert response.status_code == 403
+    assert seen and seen[0][0] == "blocked" and seen[0][1]["caller"] == "203.0.113.5"

@@ -13,15 +13,12 @@ async def run_test(user_text: str, modes: List[str], do_launch: bool, force_stea
     cm = get_context_manager()
     sys_ctx = get_system_context()
 
-    # Minimal context for extraction
     context = cm._empty_context()
 
-    # Extract query
     query = cm._extract_query_from_text(user_text, context)
     print(f"User text: {user_text}")
     print(f"Extracted query: {query or '(none)'}")
 
-    # App match
     if "app" in modes or "both" in modes:
         if query:
             app_info = await sys_ctx.find_app(query)
@@ -35,7 +32,6 @@ async def run_test(user_text: str, modes: List[str], do_launch: bool, force_stea
             print(f"  name: {display_name}")
             print(f"  exe:  {exe_path}")
             print(f"  path: {install_path}")
-            # Steam resolution
             from src.execution.app_launcher import get_app_launcher
             launcher = get_app_launcher()
             steam_appid = await launcher._resolve_steam_appid(query.lower(), install_path)
@@ -69,7 +65,6 @@ async def run_test(user_text: str, modes: List[str], do_launch: bool, force_stea
         else:
             print("  No installed app match found.")
 
-    # Process matches
     if "proc" in modes or "both" in modes:
         print("\n[Process Matches]")
         if query:
@@ -109,8 +104,6 @@ async def run_test(user_text: str, modes: List[str], do_launch: bool, force_stea
         launcher = get_app_launcher()
         print("[Launch Test]")
         if force_steam:
-            # Attempt Steam launch explicitly
-            # Need install_path for best resolution
             app_info = await sys_ctx.find_app(query)
             install_path = app_info.get("install_path") if app_info else None
             steam_appid = appid_override or await launcher._resolve_steam_appid(query.lower(), install_path)

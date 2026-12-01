@@ -3,10 +3,8 @@ import sys
 import os
 import logging
 
-# Add project root to path
 sys.path.append(os.getcwd())
 
-# Configure logging
 logging.basicConfig(level=logging.INFO)
 
 from src.execution.command_executor import CommandExecutor

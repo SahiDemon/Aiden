@@ -4,8 +4,7 @@ Handles conversation context, app paths cache, LLM response cache, and TTS audio
 """
 import json
 import hashlib
-import logging
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 from redis import asyncio as aioredis
 
 from src.utils.config import get_settings
@@ -25,7 +24,6 @@ class RedisClient:
     async def connect(self):
         """Initialize Redis connection"""
         try:
-            # Main client for text data
             self.client = await aioredis.from_url(
                 self.settings.redis.url,
                 decode_responses=True,  # Decode text responses
@@ -33,7 +31,6 @@ class RedisClient:
                 socket_connect_timeout=self.settings.redis.socket_connect_timeout
             )
             
-            # Binary client for audio data
             self.binary_client = await aioredis.from_url(
                 self.settings.redis.url,
                 decode_responses=False,  # Keep binary data as bytes
@@ -41,7 +38,6 @@ class RedisClient:
                 socket_connect_timeout=self.settings.redis.socket_connect_timeout
             )
             
-            # Test connection
             await self.client.ping()
             logger.info("Connected to Redis successfully")
             
@@ -57,7 +53,6 @@ class RedisClient:
             await self.binary_client.close()
         logger.info("Disconnected from Redis")
     
-    # ===== Context Management =====
     
     async def save_context(
         self,
@@ -135,7 +130,6 @@ class RedisClient:
         except Exception as e:
             logger.error(f"Error extending context TTL: {e}")
     
-    # ===== App Paths Cache =====
     
     async def cache_app_path(self, app_name: str, app_path: str):
         """Cache application executable path"""
@@ -184,7 +178,6 @@ class RedisClient:
         except Exception as e:
             logger.error(f"Error clearing app cache: {e}")
     
-    # ===== LLM Response Cache =====
     
     async def cache_llm_response(
         self,
@@ -244,7 +237,6 @@ class RedisClient:
             logger.error(f"Error getting LLM response: {e}")
             return None
     
-    # ===== TTS Audio Cache =====
     
     async def cache_tts_audio(self, text: str, audio_data: bytes):
         """Cache TTS generated audio"""
@@ -252,12 +244,10 @@ class RedisClient:
             return
         
         try:
-            # Use MD5 hash of text as key
             text_hash = hashlib.md5(text.encode()).hexdigest()
             key = f"tts_audio:{text_hash}"
             ttl = self.settings.cache.ttl_tts_audio
             
-            # Use binary client for audio data
             await self.binary_client.setex(key, ttl, audio_data)
             logger.debug(f"Cached TTS audio for text: {text[:50]}...")
             
@@ -274,7 +264,6 @@ class RedisClient:
             text_hash = hashlib.md5(text.encode()).hexdigest()
             key = f"tts_audio:{text_hash}"
             
-            # Use binary client to get audio data
             audio_data = await self.binary_client.get(key)
             if audio_data:
                 logger.debug(f"Cache hit for TTS text: {text[:50]}...")
@@ -286,7 +275,6 @@ class RedisClient:
             logger.debug(f"TTS cache unavailable: {e}")
             return None
     
-    # ===== General Cache Operations =====
     
     async def set(self, key: str, value: Any, ttl: Optional[int] = None):
         """Set generic cache value"""
@@ -343,7 +331,6 @@ class RedisClient:
             return {}
 
 
-# Per-event-loop client instances
 import asyncio
 import threading
 _redis_clients: Dict[int, RedisClient] = {}
@@ -366,7 +353,6 @@ async def get_redis_client() -> RedisClient:
         client = RedisClient()
         await client.connect()
         
-        # Store the connected client safely
         with _client_lock:
             # Check if another task created it while we were connecting
             if loop_id in _redis_clients:

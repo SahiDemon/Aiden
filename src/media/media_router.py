@@ -652,7 +652,6 @@ class MediaRouter:
             self._spotify_playback_revision = getattr(self, "_spotify_playback_revision", 0) + 1
 
         try:
-            # Get available devices
             devices = await self.spotify_client.get_devices()
             
             # For transfer action, we need to find the TARGET device, not the active one
@@ -703,7 +702,6 @@ class MediaRouter:
                 # User specified a device, find it by name
                 device = find_best_device(devices, device_name)
                 if not device:
-                    # Try to launch/find the requested device
                     device, error = await self._ensure_spotify_device(device_name)
                     if not device:
                         return False, error or {"type": "spotify", "message": f"Could not find device '{device_name}'."}
@@ -1009,7 +1007,6 @@ def action_alias(action: str) -> str:
     return mapping.get(action, action)
 
 
-# Global instance -------------------------------------------------------------
 _media_router: Optional[MediaRouter] = None
 
 

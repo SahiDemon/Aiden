@@ -23,7 +23,6 @@ def parse_libraryfolders(steam_path: Path):
     for m in re.finditer(r'"path"\s+"([^"]+)"', text):
         libs.append(Path(m.group(1)) / "steamapps")
 
-    # Always include main
     main = steam_path / "steamapps"
     if main.exists() and main not in libs:
         libs.insert(0, main)
@@ -58,7 +57,6 @@ def find_steam_appid(query: str):
             if info and info["appid"]:
                 manifests.append(info)
 
-    # Fuzzy match game names
     for info in manifests:
         name = (info["name"] or "").lower()
         inst = (info["installdir"] or "").lower()

@@ -11,7 +11,7 @@ import io
 import json
 import time
 import wave
-from typing import AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Optional
+from typing import AsyncIterator, Awaitable, Callable, Dict, List, Optional
 
 import numpy as np
 
@@ -46,10 +46,6 @@ class GeminiTTSHTTPError(GeminiTTSError):
             return any(m in text for m in ("api key not valid", "api key expired", "api_key_invalid"))
         return "resource_exhausted" in text or "quota" in text
 
-
-# --------------------------------------------------------------------------
-# Pure helpers
-# --------------------------------------------------------------------------
 
 def collect_api_keys(gemini_settings) -> List[str]:
     """Keys usable for TTS: ONLY the first configured key (primary, else _1).
@@ -160,10 +156,6 @@ def pcm_to_mixer_array(pcm: bytes, dst_rate: int, channels: int, src_rate: int =
         return np.repeat(samples[:, None], channels, axis=1)
     return samples
 
-
-# --------------------------------------------------------------------------
-# Client
-# --------------------------------------------------------------------------
 
 class GeminiTTSClient:
     """Streams speech from Gemini with API-key rotation on quota errors."""

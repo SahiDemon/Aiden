@@ -7,6 +7,8 @@ const getWsUrl = () => {
   return `${protocol}//${host}${portStr}/api/v1/ws`;
 };
 
+const withExpiry = item => ({ ...item, expiresAt: Date.now() + (item.ttl || 0) * 1000 })
+
 export const useWebSocket = (url = getWsUrl()) => {
   const [connected, setConnected] = useState(false)
   const [messages, setMessages] = useState([])
@@ -15,6 +17,7 @@ export const useWebSocket = (url = getWsUrl()) => {
   const [deviceUpdates, setDeviceUpdates] = useState(null)
   const [speakingText, setSpeakingText] = useState('')
   const [timerUpdates, setTimerUpdates] = useState(null)
+  const [confirmations, setConfirmations] = useState([])
   const [audioBlocked, setAudioBlocked] = useState(false)
   const [audioEnabled, setAudioEnabled] = useState(true)
   const [audioError, setAudioError] = useState('')
@@ -125,7 +128,6 @@ export const useWebSocket = (url = getWsUrl()) => {
   const shouldReconnectRef = useRef(true)
   const urlRef = useRef(url)
   
-  // Update URL ref if it changes
   useEffect(() => {
     urlRef.current = url
   }, [url])
@@ -141,12 +143,10 @@ export const useWebSocket = (url = getWsUrl()) => {
       return
     }
     
-    // Skip if already connected
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       return
     }
     
-    // Close existing connection if any
     if (wsRef.current) {
       try {
         wsRef.current.onclose = null // Prevent reconnect on manual close
@@ -177,7 +177,6 @@ export const useWebSocket = (url = getWsUrl()) => {
           return
         }
         
-        // Exponential backoff reconnection
         const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), 30000)
         reconnectAttemptsRef.current += 1
         
@@ -197,6 +196,18 @@ export const useWebSocket = (url = getWsUrl()) => {
 
           switch (data.type) {
             case 'connected':
+              // A phone that was asleep may have missed a request that is still waiting for Confirm.
+              fetch('/api/v1/confirmations').then(response => response.json()).then(result => {
+                if (Array.isArray(result?.confirmations)) setConfirmations(result.confirmations.map(withExpiry))
+              }).catch(() => {})
+              break
+
+            case 'confirmation_request':
+              setConfirmations(prev => [...prev.filter(item => item.id !== data.data?.id), withExpiry(data.data)])
+              break
+
+            case 'confirmation_result':
+              setConfirmations(prev => prev.filter(item => item.id !== data.data?.id))
               break
             
             case 'message':
@@ -222,7 +233,6 @@ export const useWebSocket = (url = getWsUrl()) => {
               break
             
             case 'voice_activate':
-              // Voice activation triggered from dashboard
               setVoiceActivity(prev => ({ ...prev, status: 'listening' }))
               break
             
@@ -245,7 +255,6 @@ export const useWebSocket = (url = getWsUrl()) => {
 
               
             case 'pong':
-              // Heartbeat response
               break
             
             case 'ping':
@@ -271,7 +280,6 @@ export const useWebSocket = (url = getWsUrl()) => {
     shouldReconnectRef.current = true
     connect()
 
-    // Heartbeat
     const heartbeat = setInterval(() => {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'ping' }))
@@ -318,6 +326,8 @@ export const useWebSocket = (url = getWsUrl()) => {
     deviceUpdates,
     speakingText,
     timerUpdates,
+    confirmations,
+    dismissConfirmation: id => setConfirmations(prev => prev.filter(item => item.id !== id)),
     sendMessage,
     audioBlocked,
     audioError,

@@ -3,10 +3,8 @@ import sys
 import os
 import logging
 
-# Add project root to path
 sys.path.append(os.getcwd())
 
-# Configure logging to see what's happening
 logging.basicConfig(level=logging.INFO)
 
 from src.media.media_router import MediaRouter

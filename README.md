@@ -27,16 +27,21 @@ Aiden connects natural conversation to actions on your Windows computer. Speak t
 
 A local wake-word listener, an AI conversation engine, and a command executor work together behind the scenes. The optional desktop overlay makes listening and replies visible without keeping a browser window open.
 
-| Say something like… | What Aiden can do |
+| Say something like… | What happens |
 | --- | --- |
-| “Open Notepad.” | Launch an installed application. |
-| “Open my game.” | Use available app and Steam context to find a game; ask for detail when needed. |
-| “Pause.” / “Next song.” / “Turn the volume up.” | Select supported current playback without requiring an app name. |
-| “Play Friends on Jellyfin.” | Find a matching series and use available watch progress or episode information. |
-| “Lock my PC in five minutes.” | Schedule an action you can view or cancel. |
-| “Switch to headphones.” | Change supported Windows audio settings. |
-| “Turn on the fan.” | Control your configured ESP32 device. |
-| Ask a question, then a follow-up. | Keep conversational context instead of starting over. |
+| “Open Chrome, turn the fan off, and play my liked songs.” | One sentence becomes a validated multi-step plan. The reply starts while the actions run, and any failure is reported afterwards. |
+| “Close Notepad in ten minutes.” / “Lock my PC in five.” | Delayed actions you can see in the dashboard and cancel. Timers and scheduled commands survive across turns. |
+| “Pause.” / “Next song.” / “Turn it up.” | The media router checks Spotify, Jellyfin and Windows browser media sessions, controls the one actually playing, and asks if it is truly ambiguous. |
+| “Play Friends on Jellyfin.” | Finds the series, then uses watch progress and episode information to pick up where you left off. |
+| “Open my game.” | Searches installed apps and Steam context; asks only for the detail it is missing. |
+| “Switch to headphones, dim the screen, turn Bluetooth off.” | Windows audio output, brightness, Wi-Fi, Bluetooth, airplane mode and power plans through supported system controls. |
+| “How’s my CPU and GPU doing?” / “What’s running right now?” | Reads live CPU, GPU and battery status and the running process list, and answers from what it actually sees. |
+| “Turn on the fan, speed three.” | Controls your ESP32 smart-home device with live state in the dashboard. |
+| Press **Live** and just talk. | A real-time Gemini Live conversation: interrupt it mid-sentence, and it acts on commands while it keeps talking. |
+| From your phone: “Shut down the PC.” | Safe requests run; risky ones wait for a fingerprint or face check on your phone before anything happens. |
+| Ask a question, then a follow-up. | Keeps conversational context, listens for your answer when it asks something, and lets you interrupt. |
+
+Behind that: a personalised on-device wake word, a two-pass AI that fetches context only when needed, streaming expressive speech with automatic fallbacks, a tray app and desktop overlay, a React dashboard that works from any device, and a tested command layer that will not run a power action or quit Aiden unless you actually asked for it.
 
 Examples depend on your configured integrations, available devices, and the information in your request.
 
@@ -53,6 +58,8 @@ Examples depend on your configured integrations, available devices, and the info
 **Playback follows what you are using.** The media router checks Spotify, Jellyfin, and Windows browser media sessions. It remembers playback temporarily paused for listening and preserves a requested pause through follow-up turns. If the choice is ambiguous, it asks rather than choosing an arbitrary player.
 
 **Live mode is a real-time conversation.** Press **Live** in the dashboard for a Gemini Live voice session: talk naturally, interrupt at any time, and Aiden acts on commands while it keeps talking. It runs separately from the wake word, with a session time limit, idle timeout, and a daily spend cap. Risky actions (power, closing programs, shell commands) still need confirmation. [Live mode guide →](docs/live-mode.md)
+
+**Your phone gets safe remote access.** Behind Cloudflare Access, safe requests run as usual while risky ones (power, closing programs, shell commands, quitting Aiden) wait for your approval. Add a phone passkey and approval becomes a fingerprint or face check that covers risky actions for 10 minutes. Remote requests are rate-limited and logged, and Settings → Security shows the activity. [Remote access guide →](docs/remote-access.md)
 
 **Replies sound expressive.** Spoken replies default to streaming Gemini TTS (voice "Fola") with tone and inline expression tags, a per-key rotation and audio cache, and automatic fallback to Edge, then offline TTS. Aiden also starts speaking its planned reply before commands finish and reports failures afterwards. Pick and preview voices in **Settings → Speech**. [Speech voices →](docs/speech-voices.md)
 
@@ -80,6 +87,8 @@ flowchart TB
     Reply --> UI[Dashboard and desktop overlay]
     Core <--> Data[PostgreSQL history and Redis context]
 ```
+
+Requests from outside the PC pass an access check first, and risky commands among them wait for your approval before the executor runs them ([remote access](docs/remote-access.md)).
 
 The **assistant** coordinates the conversation. The **AI provider** proposes a structured response and commands. The **executor** runs supported actions and reports their outcomes. The dashboard and overlay display the result.
 
@@ -184,13 +193,16 @@ Hotkeys can be changed in `.env`. Wake phrases depend on the selected engine and
 | Chromium media sessions | Current browser playback controls on Windows | Installed Windows media dependencies and a browser that publishes media sessions |
 | ESP32 | Smart-home controls and device state | Enable and configure your own device |
 | UPS monitoring | Optional power alerts and shutdown behavior | [UPS guide](docs/guides/ups-monitoring.md) |
-| Cloudflare Tunnel | Optional access from another device, gated by a Cloudflare Access JWT or `API_AUTH_TOKEN` | [Security and remote access](SECURITY.md) |
+| Cloudflare Tunnel | Optional access from another device, gated by a Cloudflare Access JWT or `API_AUTH_TOKEN`; risky commands also need your approval | [Security and remote access](SECURITY.md) |
+| Phone passkey | Approve risky remote commands with a fingerprint or face check | `API_WEBAUTHN_RP_ID`, then Settings → Security ([guide](docs/remote-access.md)) |
 
 ### What stays local—and what needs the network
 
 Wake-word detection, microphone capture, speech activity detection, and Windows actions run on your PC. PC command audio is sent to Groq for transcription. Cloud LLMs and cloud speech services require internet access; Ollama can provide local LLM responses. Dashboard device-microphone input uses the browser's speech-recognition support. Live mode streams your microphone audio from the browser through the local backend to Gemini, and only starts when you press **Go live**. The receptionist prototype is a separate opt-in process and does not upload call audio.
 
 Credentials belong in `.env`, never in Git. The backend normally listens on localhost and does not provide its own authenticated-user boundary. Configure access protection before publishing it remotely. [Data flow and security →](SECURITY.md)
+
+Anything that reaches the API from outside the PC counts as remote: safe requests run, and risky ones wait for your approval (a Confirm tap, or a phone passkey check once you add one). Remote requests are rate-limited and written to `logs/remote_audit.jsonl`. Full setup and settings: [Remote access guide](docs/remote-access.md).
 
 <details>
 <summary><strong>Project map and development commands</strong></summary>
@@ -203,6 +215,7 @@ Aiden/
 ├── config/              Shared prompts and configuration assets
 ├── packaging/           Backend executable definitions
 ├── tests/               Backend regression tests
+├── .github/workflows/   CI: backend and dashboard tests, dashboard build
 ├── scripts/             Release builds, Windows helpers, and diagnostics
 ├── tools/               Optional local Windows helpers
 └── docs/                Setup, architecture, and integration guides
@@ -221,7 +234,7 @@ npm run test -- --watchAll=false
 npm run build
 ```
 
-If setup reused `venv`, substitute it for `.venv`. The overlay has its own [development guide](overlay/README.md).
+If setup reused `venv`, substitute it for `.venv`. For a repeatable install, add `-c constraints.txt` to the `pip install` line to use the versions this project was last verified with. GitHub Actions runs the backend and dashboard tests on every pull request. To see where speech latency goes, run `python scripts/diagnostics/latency_report.py --since <date>` ([guide](docs/voice-latency.md)). The overlay has its own [development guide](overlay/README.md).
 
 Everyday `install.ps1`, `run_aiden.ps1`, and `stop_aiden.ps1` stay at the root. Build and maintenance tools are grouped in the [script directory](scripts/README.md); the [release guide](scripts/release/README.md) covers executable and installer builds.
 
@@ -242,6 +255,7 @@ Environments, model binaries, logs, caches, and generated builds stay local. Som
 | [Live mode](docs/live-mode.md) | You want real-time Gemini Live voice conversations. |
 | [Speech voices](docs/speech-voices.md) | You want to change or add spoken-reply voices. |
 | [Receptionist](docs/receptionist.md) | You are exploring the experimental call-handling prototype. |
+| [Remote access](docs/remote-access.md) | You want to use Aiden from your phone with passkey approval. |
 | [Security](SECURITY.md) | You are configuring credentials or remote access. |
 | [Changelog](docs/CHANGELOG.md) | You want the project history. |
 

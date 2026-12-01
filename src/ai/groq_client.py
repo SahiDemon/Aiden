@@ -4,12 +4,10 @@ Handles intelligent command processing with context awareness
 """
 import json
 import hashlib
-import logging
 from typing import Dict, Any, List, Optional
 import httpx
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
-from src.database.redis_client import get_redis_client
 from src.utils.prompt_loader import get_prompt
 
 logger = get_logger(__name__)
@@ -62,7 +60,6 @@ class GroqClient:
             #     logger.info("Using cached LLM response")
             #     return cached_response
             
-            # Build request - Groq uses OpenAI-compatible API
             payload = {
                 "model": self.settings.groq.model,
                 "messages": messages,
@@ -74,7 +71,6 @@ class GroqClient:
             if use_json_format:
                 payload["response_format"] = {"type": "json_object"}
             
-            # Make API request
             headers = {
                 "Authorization": f"Bearer {self.settings.groq.api_key}",
                 "Content-Type": "application/json"
@@ -104,7 +100,6 @@ class GroqClient:
                     "update_context": False
                 }
             
-            # Parse JSON response
             parsed_response = self._parse_response(message_content, user_message)
             
             # Cache response (disabled for speed)
@@ -137,7 +132,6 @@ class GroqClient:
                 content = content[:-3]
             content = content.strip()
             
-            # Parse JSON
             parsed = json.loads(content)
             
             # Validate required fields
@@ -158,15 +152,12 @@ class GroqClient:
             logger.error(f"Failed to parse JSON from Groq: {e}")
             logger.error(f"Content was: {content[:500]}")
             
-            # Try to extract information from text response
             return self._extract_from_text(content, original_query)
     
     def _extract_from_text(self, text: str, original_query: str) -> Dict[str, Any]:
         """Extract intent from plain text response as fallback"""
-        text_lower = text.lower()
         query_lower = original_query.lower()
         
-        # Detect greetings
         if any(word in query_lower for word in ["hi", "hello", "hey", "good morning", "good afternoon"]):
             return {
                 "is_followup": False,
@@ -177,7 +168,6 @@ class GroqClient:
                 "expecting_followup": True
             }
         
-        # Detect app launch
         if any(word in query_lower for word in ["open", "launch", "start", "run"]):
             app_name = self._extract_app_name(query_lower)
             return {
@@ -189,7 +179,6 @@ class GroqClient:
                 "expecting_followup": False
             }
         
-        # Default fallback
         return {
             "is_followup": False,
             "intent": "question",
@@ -229,7 +218,6 @@ class GroqClient:
         if not context:
             return "no_context"
         
-        # Use relevant context fields for hash
         context_str = json.dumps({
             "last_intent": context.get("last_intent"),
             "last_entities": context.get("last_entities"),
@@ -246,7 +234,6 @@ class GroqClient:
         Minimum audio gate: if the WAV data is too small (< 0.3s of audio) we
         skip the API call entirely to avoid paying latency for silence/noise.
         """
-        # --- Minimum audio gate ---
         # WAV header = 44 bytes.  16kHz, 16-bit mono = 32000 bytes/second.
         # 0.3 s threshold = 9600 bytes of PCM data.
         MIN_AUDIO_BYTES = 44 + 9_600  # ~0.3 s guard
@@ -295,7 +282,6 @@ class GroqClient:
         await self.client.aclose()
 
 
-# Global client instance
 _groq_client: Optional[GroqClient] = None
 
 

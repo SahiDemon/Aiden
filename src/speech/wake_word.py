@@ -7,7 +7,6 @@ Includes:
 - False positive reduction with energy gating and debounce
 """
 import json
-import logging
 import os
 import threading
 import time
@@ -23,7 +22,6 @@ from src.utils.paths import resource_path
 
 logger = get_logger(__name__)
 
-# Watchdog constants
 _MAX_RAPID_RESTARTS = 5
 _RAPID_RESTART_WINDOW = 60  # seconds
 
@@ -40,7 +38,6 @@ class WakeWordDetector:
         self.wake_word = self.settings.app.wake_word.lower()
         self.on_wake_word = on_wake_word
 
-        # Vosk model
         configured_model_path = Path(
             self.settings.speech.vosk_model_path or "vosk_models/vosk-model-small-en-us-0.15"
         )
@@ -52,23 +49,19 @@ class WakeWordDetector:
         self.model = None
         self.recognizer = None
 
-        # Audio settings
         self.audio = None
         self.stream = None
 
-        # False positive prevention
         # Raised from 150.0 → 300.0: prevents distant TV / fan noise from
         # passing the energy gate into the wake-word detection pipeline.
         self.min_audio_energy = 300.0
         self.debounce_time = 2.0   # raised from 1.5 s → 2.0 s (matches Porcupine default)
         self.last_detection_time = 0
 
-        # Control flags
         self.is_running = False
         self.is_paused = False
         self._thread = None
 
-        # Watchdog stats
         self._restart_count = 0
         self._restart_timestamps: list[float] = []
         self._total_frames_processed = 0
@@ -91,9 +84,6 @@ class WakeWordDetector:
             logger.error(f"Failed to load Vosk model: {e}")
             raise
 
-    # ------------------------------------------------------------------ #
-    #  Start / Stop / Pause / Resume
-    # ------------------------------------------------------------------ #
 
     def start(self):
         """Start wake word detection in a supervised background thread."""
@@ -128,9 +118,6 @@ class WakeWordDetector:
         logger.debug("Wake word detector resumed")
         self.is_paused = False
 
-    # ------------------------------------------------------------------ #
-    #  Audio helpers
-    # ------------------------------------------------------------------ #
 
     def _cleanup_audio(self):
         """Safely tear down PyAudio resources."""
@@ -174,7 +161,6 @@ class WakeWordDetector:
         text = text.lower().strip()
         wake = self.wake_word.lower()
 
-        # Exact match
         if wake in text:
             return True
 
@@ -207,9 +193,6 @@ class WakeWordDetector:
 
         return False
 
-    # ------------------------------------------------------------------ #
-    #  Health logging
-    # ------------------------------------------------------------------ #
 
     def _log_health(self):
         """Log health stats every 5 minutes."""
@@ -222,9 +205,7 @@ class WakeWordDetector:
             f"restarts={self._restart_count}, paused={self.is_paused}"
         )
 
-    # ------------------------------------------------------------------ #
     #  Supervisor (watchdog) loop
-    # ------------------------------------------------------------------ #
 
     def _supervisor_loop(self):
         """
@@ -268,13 +249,9 @@ class WakeWordDetector:
 
         logger.info("[VOSK WATCHDOG] Supervisor exited")
 
-    # ------------------------------------------------------------------ #
-    #  Core detection loop
-    # ------------------------------------------------------------------ #
 
     def _detection_loop(self):
         """Main detection loop — runs inside _supervisor_loop."""
-        # Load model
         self._load_model()
 
         # Initialize audio — fresh PyAudio on every (re)start
@@ -301,7 +278,6 @@ class WakeWordDetector:
                 data = self.stream.read(4000, exception_on_overflow=False)
                 self._total_frames_processed += 1
 
-                # Energy gate
                 if not self._check_audio_energy(data):
                     continue
 
@@ -321,7 +297,6 @@ class WakeWordDetector:
                             self.last_detection_time = time.time()
                             self._on_wake_word_detected()
 
-                # Periodic health log
                 self._log_health()
                 consecutive_errors = 0
 
@@ -340,9 +315,6 @@ class WakeWordDetector:
                     raise
                 time.sleep(0.3)
 
-    # ------------------------------------------------------------------ #
-    #  Wake word callback
-    # ------------------------------------------------------------------ #
 
     def _on_wake_word_detected(self):
         """Handle wake word detection — thread-safe."""
@@ -355,10 +327,6 @@ class WakeWordDetector:
         except Exception as e:
             logger.error(f"Error handling wake word: {e}")
 
-
-# ------------------------------------------------------------------ #
-#  Global singleton
-# ------------------------------------------------------------------ #
 
 _wake_word_detector: Optional[WakeWordDetector] = None
 

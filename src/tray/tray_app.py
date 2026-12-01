@@ -2,11 +2,6 @@
 System Tray Application
 Unified tray app that runs hidden in background
 """
-import asyncio
-import logging
-import os
-import sys
-import threading
 import webbrowser
 from pathlib import Path
 from typing import Optional
@@ -142,19 +137,16 @@ class AidenTrayApp:
                 logger.error("Event loop not available")
                 return
             
-            # Run toggle in the main event loop
             import asyncio
             future = asyncio.run_coroutine_threadsafe(
                 self.wake_word_manager.toggle(),
                 self.event_loop
             )
             
-            # Wait for completion
             try:
                 new_state = future.result(timeout=10)
                 logger.info(f"Wake word toggled: {'ENABLED' if new_state else 'DISABLED'}")
                 
-                # Update menu to reflect new state
                 self.update_menu(icon)
             except TimeoutError:
                 logger.error("Wake word toggle timed out")
@@ -200,10 +192,8 @@ class AidenTrayApp:
         # Tell the guardian this is an intentional exit — do NOT restart.
         _signal_guardian_stop()
 
-        # Stop the icon
         icon.stop()
         
-        # Call exit callback
         if self.on_exit_callback:
             self.on_exit_callback()
     
@@ -212,7 +202,6 @@ class AidenTrayApp:
         try:
             menu = self.build_menu()
             
-            # Create icon
             self.icon = pystray.Icon(
                 "aiden",
                 self.create_icon(),
@@ -247,11 +236,5 @@ def run_tray_app(
     """
     app = AidenTrayApp(on_exit_callback, wake_word_manager, event_loop, on_restart_callback)
     app.run()
-
-
-
-
-
-
 
 

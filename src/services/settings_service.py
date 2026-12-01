@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Tuple
 
 from src.ai.ollama_client import get_ollama_client
 from src.database.neon_client import get_db_client

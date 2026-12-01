@@ -2,7 +2,6 @@ import asyncio
 import sys
 import os
 
-# Add project root to path
 sys.path.append(os.getcwd())
 
 from src.media.browser_media_controller import BrowserMediaController

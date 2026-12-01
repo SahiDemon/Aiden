@@ -3,6 +3,7 @@ import { MessageSquare, Waves, Radio, Plus, History, Settings, Activity, Monitor
 import { Toaster, toast } from 'react-hot-toast'
 import ChatInterface from './components/chat/ChatInterface'
 import TimerDisplay from './components/TimerDisplay'
+import RemoteConfirm from './components/RemoteConfirm'
 import SystemStats from './components/system/SystemStats'
 import SmartDeviceCard from './components/smart-home/SmartDeviceCard'
 import useWebSocket from './hooks/useWebSocket'
@@ -24,7 +25,7 @@ function App() {
   const [liveActive, setLiveActive] = useState(false)
   const seen = useRef(0)
   const { connected, messages: incoming, voiceActivity, systemMetrics, deviceUpdates, speakingText,
-    timerUpdates, audioBlocked, audioError, unlockAudio, resumeAudio, audioEnabled, toggleAudio, sendMessage } = useWebSocket()
+    timerUpdates, confirmations, dismissConfirmation, audioBlocked, audioError, unlockAudio, resumeAudio, audioEnabled, toggleAudio, sendMessage } = useWebSocket()
   useEffect(() => {
     const fresh = incoming.slice(seen.current)
     seen.current = incoming.length
@@ -75,6 +76,7 @@ function App() {
     <div className="aiden-app">
       <a className="skip-link" href="#conversation">Skip to conversation</a>
       <Toaster position="top-center" toastOptions={{ className: 'aiden-toast', duration: 2800, success: { icon: <Check size={18} className="toast-success-icon" aria-hidden="true" /> }, error: { icon: <X size={18} className="toast-error-icon" aria-hidden="true" /> }, style: { background: 'var(--panel-bg)', color: 'var(--ink)', border: '1px solid var(--theme-line)' } }} />
+      <RemoteConfirm confirmations={confirmations} onDone={dismissConfirmation} />
       <aside className="workspace-nav" aria-label="Workspace">
         <a className="brand" href="#conversation"><span className="brand-symbol">a</span><span>aiden<span className="brand-caption">YOUR PERSONAL ASSISTANT</span></span></a>
         <button className="new-chat" onClick={newConversation} disabled={!connected || resetting || working} title={!connected ? 'Connect your PC to start a conversation' : working ? 'Wait for the current reply to finish' : 'Start a new conversation'}><Plus size={18} />{resetting ? 'Starting…' : 'New conversation'}<span>↗</span></button>

@@ -8,7 +8,6 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Global broadcast callback
 _broadcast_callback: Optional[Callable] = None
 _broadcast_loop: Optional[asyncio.AbstractEventLoop] = None
 

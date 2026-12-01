@@ -2,8 +2,6 @@
 Wake Word Manager
 Manages wake word listening state with toggle functionality
 """
-import asyncio
-import logging
 from typing import Optional
 
 from src.speech.tts import get_tts_engine
@@ -40,10 +38,8 @@ class WakeWordManager:
         """
         try:
             if self.is_enabled:
-                # Disable wake word listening
                 await self.disable()
             else:
-                # Enable wake word listening
                 await self.enable()
             
             return self.is_enabled
@@ -58,7 +54,6 @@ class WakeWordManager:
             logger.info("Disabling wake word listening...")
             self.is_enabled = False
             
-            # Pause the detector
             if self.detector:
                 self.detector.pause()
             
@@ -76,7 +71,6 @@ class WakeWordManager:
             logger.info("Enabling wake word listening...")
             self.is_enabled = True
             
-            # Resume the detector
             if self.detector:
                 self.detector.resume()
             
@@ -93,7 +87,6 @@ class WakeWordManager:
         return self.is_enabled
 
 
-# Global instance
 _wake_word_manager: Optional[WakeWordManager] = None
 
 
@@ -103,7 +96,5 @@ def get_wake_word_manager(wake_word_detector=None) -> WakeWordManager:
     if _wake_word_manager is None and wake_word_detector is not None:
         _wake_word_manager = WakeWordManager(wake_word_detector)
     return _wake_word_manager
-
-
 
 

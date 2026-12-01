@@ -22,6 +22,7 @@ pydantic-settings>=2.1.0
 python-dotenv>=1.0.0
 pyyaml>=6.0.1
 cryptography>=43.0.0
+webauthn>=2.5,<4  # Phone passkey approval for dangerous remote commands
 
 # AI/LLM
 google-generativeai>=0.8.0  # Optional Gemini LLM provider

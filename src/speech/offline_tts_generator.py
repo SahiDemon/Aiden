@@ -9,7 +9,6 @@ def generate_audio(text, output_file):
         # Optional: Adjust voice/rate settings here
         voices = engine.getProperty('voices')
         if voices:
-            # Use first available voice
             engine.setProperty('voice', voices[0].id)
         
         engine.setProperty('rate', 175)  # Speed (words per minute)
@@ -18,7 +17,6 @@ def generate_audio(text, output_file):
         engine.save_to_file(text, output_file)
         engine.runAndWait()
         
-        # Verify file was created
         import os
         if os.path.exists(output_file) and os.path.getsize(output_file) > 0:
             print(f"SUCCESS: Generated {output_file}", file=sys.stderr)

@@ -6,9 +6,7 @@ Includes:
 - Auto-restart watchdog (survives PyAudio / driver crashes)
 - AGC applied *before* energy gating (quiet speech isn't thrown away)
 """
-import logging
 import os
-import struct
 import threading
 import time
 from pathlib import Path
@@ -67,7 +65,6 @@ class PorcupineWakeWordDetector:
         self.on_wake_word = on_wake_word
         self.on_permanent_failure = on_permanent_failure
 
-        # Porcupine configuration
         self.access_key = self.settings.speech.porcupine_access_key
         configured_model_path = Path(self.settings.speech.porcupine_model_path)
         self.model_path = str(
@@ -96,14 +93,12 @@ class PorcupineWakeWordDetector:
         # causing distant TV/fan noise to reach Porcupine's detection level.
         self.agc_max_gain = 4.0
 
-        # False positive prevention
         self.min_audio_energy = self.settings.speech.porcupine_min_energy
         self.debounce_time = self.settings.speech.porcupine_debounce_seconds
         self.last_detection_time = 0
         self.confirmation_window = self.settings.speech.porcupine_confirmation_window
         self.recent_detections = []
 
-        # Control flags
         self.is_running = False
         self.is_paused = False
         self._permanent_failure = False  # Set when error is non-recoverable
@@ -113,7 +108,6 @@ class PorcupineWakeWordDetector:
         self._ready_event = threading.Event()
         self._init_error: Optional[Exception] = None
 
-        # Watchdog health stats
         self._restart_count = 0
         self._restart_timestamps: list[float] = []
         self._total_frames_processed = 0
@@ -125,9 +119,6 @@ class PorcupineWakeWordDetector:
             f"agc_max_gain={self.agc_max_gain}"
         )
 
-    # ------------------------------------------------------------------ #
-    #  Porcupine initialisation
-    # ------------------------------------------------------------------ #
 
     def _initialize_porcupine(self):
         """Initialize Porcupine engine"""
@@ -193,9 +184,6 @@ class PorcupineWakeWordDetector:
             self._ready_event.set()
             raise
 
-    # ------------------------------------------------------------------ #
-    #  Audio processing helpers
-    # ------------------------------------------------------------------ #
 
     def _apply_agc(self, audio_data: np.ndarray) -> np.ndarray:
         """
@@ -206,7 +194,6 @@ class PorcupineWakeWordDetector:
 
         if current_level > 0.005:  # Lowered from 0.01 – catch quieter signals
             desired_gain = self.agc_target_level / current_level
-            # Smooth gain changes
             self.agc_current_gain = 0.85 * self.agc_current_gain + 0.15 * desired_gain
             # Wider gain range for quiet environments
             self.agc_current_gain = np.clip(self.agc_current_gain, 0.5, self.agc_max_gain)
@@ -259,9 +246,6 @@ class PorcupineWakeWordDetector:
         logger.debug(f"Waiting for confirmation: {len(self.recent_detections)}/2 in window")
         return False
 
-    # ------------------------------------------------------------------ #
-    #  Health & diagnostics
-    # ------------------------------------------------------------------ #
 
     def _log_health(self):
         """Log health stats every 5 minutes."""
@@ -275,9 +259,6 @@ class PorcupineWakeWordDetector:
             f"agc_gain={self.agc_current_gain:.2f}, noise_floor={self.noise_floor:.0f}"
         )
 
-    # ------------------------------------------------------------------ #
-    #  Start / Stop / Pause / Resume
-    # ------------------------------------------------------------------ #
 
     def start(self):
         """Start wake word detection in a supervised background thread."""
@@ -327,9 +308,6 @@ class PorcupineWakeWordDetector:
         logger.debug("Porcupine wake word detector resumed")
         self.is_paused = False
 
-    # ------------------------------------------------------------------ #
-    #  Resource cleanup
-    # ------------------------------------------------------------------ #
 
     def _cleanup_audio(self):
         """Safely tear down PyAudio + Porcupine resources."""
@@ -356,9 +334,7 @@ class PorcupineWakeWordDetector:
                 pass
             self.porcupine = None
 
-    # ------------------------------------------------------------------ #
     #  Supervisor (watchdog) loop
-    # ------------------------------------------------------------------ #
 
     def _supervisor_loop(self):
         """
@@ -374,7 +350,6 @@ class PorcupineWakeWordDetector:
                 if not self.is_running:
                     break  # Intentional shutdown
 
-                # *** PERMANENT FAILURE — stop retrying ***
                 if self._permanent_failure:
                     logger.error(
                         f"[WATCHDOG] Porcupine hit a PERMANENT error — stopping retries: {e}"
@@ -420,9 +395,6 @@ class PorcupineWakeWordDetector:
 
         logger.info("[WATCHDOG] Supervisor exited")
 
-    # ------------------------------------------------------------------ #
-    #  Core detection loop
-    # ------------------------------------------------------------------ #
 
     def _detection_loop(self):
         """
@@ -430,7 +402,6 @@ class PorcupineWakeWordDetector:
         unhandled exception triggers a clean restart rather than
         silent death.
         """
-        # Initialize Porcupine
         self._initialize_porcupine()
 
         # Initialize audio — fresh PyAudio instance on every (re)start
@@ -458,7 +429,6 @@ class PorcupineWakeWordDetector:
                     time.sleep(0.1)
                     continue
 
-                # Read audio data
                 pcm = self.stream.read(self.frame_length, exception_on_overflow=False)
                 audio_frame = np.frombuffer(pcm, dtype=np.int16)
 
@@ -467,7 +437,6 @@ class PorcupineWakeWordDetector:
                 # Update noise floor estimate (on raw audio)
                 self._update_noise_floor(audio_frame)
 
-                # *** KEY FIX: Apply AGC *before* energy gate ***
                 # This ensures quiet speech gets boosted before we decide
                 # whether the frame is worth sending to Porcupine.
                 audio_frame = self._apply_agc(audio_frame)
@@ -476,7 +445,6 @@ class PorcupineWakeWordDetector:
                 if not self._is_audio_above_threshold(audio_frame):
                     continue
 
-                # Process with Porcupine
                 keyword_index = self.porcupine.process(audio_frame)
 
                 if keyword_index >= 0:
@@ -492,10 +460,8 @@ class PorcupineWakeWordDetector:
                         self.recent_detections.clear()
                         self._on_wake_word_detected()
 
-                # Periodic health log
                 self._log_health()
 
-                # Reset consecutive error counter on successful frame
                 consecutive_errors = 0
 
             except IOError as e:
@@ -516,26 +482,18 @@ class PorcupineWakeWordDetector:
                     raise
                 time.sleep(0.3)
 
-    # ------------------------------------------------------------------ #
-    #  Wake word callback
-    # ------------------------------------------------------------------ #
 
     def _on_wake_word_detected(self):
         """Handle wake word detection — thread-safe."""
         try:
-            # Pause detection during interaction
             self.pause()
 
-            # Trigger callback
             if self.on_wake_word:
                 self.on_wake_word()
 
         except Exception as e:
             logger.error(f"Error handling wake word: {e}")
 
-# ------------------------------------------------------------------ #
-#  Global singleton
-# ------------------------------------------------------------------ #
 
 _porcupine_detector: Optional[PorcupineWakeWordDetector] = None
 
