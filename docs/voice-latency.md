@@ -54,3 +54,7 @@ diagnostic verified ID, timestamp, and serialization before rollback; the
 redundant refresh alone took 472 ms in that trial. Database writes still incur
 network latency, and Gemini response time varies. Further microphone runs are
 needed to measure the combined improvement.
+
+## Measuring it
+
+`python scripts/diagnostics/latency_report.py --since 2026-12-02` reads the `[TIMING]` lines in `logs/aiden.log` and prints count, median, p95 and maximum for each stage. Add `--check` to exit with an error when a stage's p95 is over its budget (edit `BUDGET_MS` in the script), or `--json` for other tools. Use `--since` with a recent date so old experiments do not skew the figures.
