@@ -1,5 +1,7 @@
 # Repository Guidelines
 
+Setting this repository up as an AI agent? Start with [docs/agent-setup.md](docs/agent-setup.md): what you can do alone, what needs the owner, how to verify each step, and the traps already hit (two Python environments, the guardian restarting the backend, tests that need no audio device).
+
 ## Project Structure & Module Organization
 - `src/main.py` orchestrates the tray app, FastAPI server, and wake-word pipeline.
 - `src/core/`, `src/ai/`, `src/speech/`, `src/execution/`, and `src/utils/` host conversational flow, Groq access, audio handling, command runners, and helpers.

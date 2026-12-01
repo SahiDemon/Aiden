@@ -255,6 +255,7 @@ Environments, model binaries, logs, caches, and generated builds stay local. Som
 | [Live mode](docs/live-mode.md) | You want real-time Gemini Live voice conversations. |
 | [Speech voices](docs/speech-voices.md) | You want to change or add spoken-reply voices. |
 | [Receptionist](docs/receptionist.md) | You are exploring the experimental call-handling prototype. |
+| [Agent setup](docs/agent-setup.md) | You are an AI coding agent (or want the shortest verified setup path). |
 | [Remote access](docs/remote-access.md) | You want to use Aiden from your phone with passkey approval. |
 | [Security](SECURITY.md) | You are configuring credentials or remote access. |
 | [Changelog](docs/CHANGELOG.md) | You want the project history. |
