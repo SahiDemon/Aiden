@@ -42,6 +42,7 @@ logs/
 .env.*
 !.env.example
 config.json
+config/passkeys.json
 
 # Google Cloud / service account credentials — NEVER commit these
 gen-lang-client-*.json

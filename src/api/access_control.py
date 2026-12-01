@@ -156,6 +156,9 @@ class AccessControlMiddleware:
 
         allowed, reason = self.policy.check(scope)
         if allowed or (scope_type == "http" and scope.get("path") in self.OPEN_PATHS):
+            # Record how the caller got in ("local" is direct loopback only) so handlers
+            # can treat remote callers more carefully, e.g. confirm dangerous commands.
+            scope.setdefault("state", {})["access_origin"] = reason if allowed else "unauthenticated"
             await self.app(scope, receive, send)
             return
 

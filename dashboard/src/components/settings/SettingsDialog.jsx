@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '../ui/select'
 import SpeechPanel from './SpeechPanel'
+import PasskeyPanel from './PasskeyPanel'
 import api from '../../lib/api'
 import useTheme, { themes } from '../../hooks/useTheme'
 
@@ -36,6 +37,7 @@ const sections = [
   { id: 'speech', label: 'Speech' },
   { id: 'wake', label: 'Wake Word' },
   { id: 'system', label: 'System' },
+  { id: 'security', label: 'Security' },
   { id: 'auto_shutdown', label: 'Auto Shutdown' },
   { id: 'esp32', label: 'ESP32' },
   { id: 'spotify', label: 'Spotify' },
@@ -304,6 +306,8 @@ const SettingsDialog = ({ open, onOpenChange }) => {
                   </div>
                   <div className="appearance-note"><MonitorIcon /><div><strong>Just right on every screen.</strong><p>The theme applies immediately and is saved on this browser. It won’t change your PC, voice, or AI settings.</p></div></div>
                 </section>
+              ) : activeSection === 'security' ? (
+                <PasskeyPanel />
               ) : loadError ? <div role="alert" className="settings-load-error">{loadError}<Button onClick={fetchSettings}>Reload settings</Button></div> : loading || !settings ? (
                 <div className="flex h-full items-center justify-center text-white/55">Loading settings...</div>
               ) : (

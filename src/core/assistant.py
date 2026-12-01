@@ -1135,7 +1135,8 @@ class AidenAssistant:
 
         return cancelled
     
-    async def handle_text_message(self, text: str, source: str = "local", client_message_id: Optional[str] = None) -> str:
+    async def handle_text_message(self, text: str, source: str = "local", client_message_id: Optional[str] = None,
+                                  remote: bool = False) -> str:
         """
         Handle text-based message (from dashboard/API)
         
@@ -1165,6 +1166,8 @@ class AidenAssistant:
             
             # Process with AI
             options = {"client_message_id": client_message_id} if client_message_id else {}
+            if remote:
+                options["remote"] = True
             response = await self._process_user_message(text, source=source, **options)
             
             # Note: tts.speak (inside _process_user_message) will broadcast "speaking" and then "idle"
@@ -1181,6 +1184,25 @@ class AidenAssistant:
                 await broadcast_voice_status("idle", speaking=False, active=False, source=source)
             return "Sorry, something went wrong."
     
+    async def _hold_dangerous_for_confirmation(self, commands: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], Optional[str]]:
+        """Remote callers: keep the safe commands, park dangerous ones until Confirm is pressed.
+
+        Returns (commands to run now, reply text when something was held).
+        """
+        from src.execution.remote_confirmation import get_remote_confirmations, split_commands
+        from src.utils.websocket_broadcast import broadcast_message
+
+        if not get_settings().api.remote_confirm_dangerous:
+            return commands, None
+        safe, held = split_commands(commands)
+        if not held:
+            return commands, None
+        pending = get_remote_confirmations().add(held)
+        from src.api.passkeys import get_passkey_service
+        await broadcast_message("confirmation_request", {**pending.public(), "requires_passkey": get_passkey_service().enrolled})
+        reply = f"I need your OK before I {pending.summary}. Approve it on your screen."
+        return safe, reply
+
     @staticmethod
     def _is_unhelpful_question_response(ai_response: Dict[str, Any]) -> bool:
         """
@@ -1224,7 +1246,8 @@ class AidenAssistant:
             "expecting_followup": False,
         }
 
-    async def _process_user_message(self, user_text: str, source: str = "local", client_message_id: Optional[str] = None) -> str:
+    async def _process_user_message(self, user_text: str, source: str = "local", client_message_id: Optional[str] = None,
+                                    remote: bool = False) -> str:
         """
         Core message processing logic with 2-pass AI system:
         Pass 1: AI decides what context it needs
@@ -1416,7 +1439,13 @@ class AidenAssistant:
                 commands = []
                 response_text = "I couldn't verify a supported way to do that, so I didn't run it."
                 ai_response["expecting_followup"] = False
-            
+
+            if remote and commands:
+                commands, held_reply = await self._hold_dangerous_for_confirmation(commands)
+                if held_reply:
+                    response_text = held_reply
+                    ai_response["expecting_followup"] = False
+
             logger.info(f"AI INTENT: {intent}")
             logger.info(f"AI COMMANDS: {len(commands)}")
             logger.info(f"AI RESPONSE: {response_text}")

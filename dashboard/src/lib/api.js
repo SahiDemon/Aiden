@@ -144,6 +144,40 @@ class ApiClient {
     return this.request('/health')
   }
 
+  // Dangerous commands from remote devices wait here until Confirm is pressed
+  async decideConfirmation(id, approved, credential) {
+    return this.request(`/confirmations/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approved, ...(credential ? { credential } : {}) }) })
+  }
+
+  async confirmationChallenge(id) {
+    return this.request(`/confirmations/${encodeURIComponent(id)}/challenge`, { method: 'POST' })
+  }
+
+  // Phone passkey: set up from the PC (pairing code), then approve with fingerprint/face
+  async getPasskeyStatus() {
+    return this.request('/passkeys/status')
+  }
+
+  async createPairingCode() {
+    return this.request('/passkeys/pairing-code', { method: 'POST' })
+  }
+
+  async passkeyRegisterBegin(code) {
+    return this.request('/passkeys/register/begin', { method: 'POST', body: JSON.stringify({ code }) })
+  }
+
+  async passkeyRegisterFinish(session, credential, name) {
+    return this.request('/passkeys/register/finish', { method: 'POST', body: JSON.stringify({ session, credential, name }) })
+  }
+
+  async removePasskey(id) {
+    return this.request(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  }
+
+  async revokeApprovals() {
+    return this.request('/passkeys/revoke-grants', { method: 'POST' })
+  }
+
   // Active Timers
   async getActiveTimers() {
     return this.request('/timers')

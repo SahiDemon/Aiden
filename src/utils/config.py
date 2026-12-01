@@ -227,6 +227,14 @@ class APIConfig(BaseSettings):
     auth_token: str = Field(default="")
     cf_access_team_domain: str = Field(default="")
     cf_access_aud: str = Field(default="")
+    # Remote callers (anything but direct loopback) must press Confirm on screen before
+    # dangerous commands (power, kill, shell, quit) run. Safe commands are never blocked.
+    remote_confirm_dangerous: bool = Field(default=True)
+    # Phone passkey (WebAuthn) approval for those confirmations. RP ID is your public
+    # hostname (e.g. aiden.sahiya.lk). One approval covers dangerous commands for a while.
+    webauthn_rp_id: str = Field(default="")
+    webauthn_origins: str = Field(default="")  # comma-separated; defaults to https://<rp id>
+    approval_grant_minutes: int = Field(default=10)
     # Comma-separated extra browser origins, e.g. https://aiden.sahiya.lk
     cors_origins: str = Field(default="")
 
