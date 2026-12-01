@@ -383,6 +383,7 @@ async def decide_confirmation(confirmation_id: str, decision: ConfirmationDecisi
     from src.core.assistant import get_assistant
     from src.execution.command_executor import get_command_executor
     from src.execution.remote_confirmation import get_remote_confirmations
+    from src.utils.audit import audit
     from src.utils.websocket_broadcast import broadcast_message
 
     store = get_remote_confirmations()
@@ -396,8 +397,10 @@ async def decide_confirmation(confirmation_id: str, decision: ConfirmationDecisi
         try:
             service.verify_assertion(confirmation_id, decision.credential)
         except PasskeyError as exc:
+            audit("passkey_failed", confirmation=confirmation_id)
             raise HTTPException(status_code=403, detail=str(exc))
         set_grant_cookie(response, http_request, service.issue_grant(), service.grant_seconds)
+        audit("passkey_verified", confirmation=confirmation_id)
         logger.warning("Passkey verified; approval window open for %.0fs", service.grant_seconds)
 
     pending = store.pop(confirmation_id)
@@ -412,11 +415,13 @@ async def decide_confirmation(confirmation_id: str, decision: ConfirmationDecisi
     if not decision.approved:
         message = f"Okay, I won't {pending.summary}."
         logger.info("Remote confirmation %s cancelled: %s", pending.id, pending.summary)
+        audit("cancelled", confirmation=pending.id, what=pending.summary)
         await broadcast_message("confirmation_result", {"id": pending.id, "approved": False})
         await assistant._broadcast_assistant_message(message, "web_text", None)
         return {"success": True, "approved": False, "message": message}
 
     logger.warning("Remote confirmation %s approved: %s", pending.id, pending.summary)
+    audit("approved", confirmation=pending.id, what=pending.summary)
     results = await get_command_executor().execute_multiple(pending.commands)
     ok = bool(results) and all(result.get("success", False) for result in results)
     message = f"Done: {pending.summary}." if ok else f"I tried to {pending.summary}, but it didn't work."
@@ -440,7 +445,9 @@ async def send_message(request: MessageRequest, http_request: Request):
         _origin = http_request.scope.get("state", {}).get("access_origin")
         if not is_local_origin(_origin):
             from src.api.passkey_routes import grant_seconds_left
+            from src.utils.audit import audit
             _window = grant_seconds_left(http_request) > 0
+            audit("remote_message", origin=_origin, text=request.message, approval_window=_window)
             if _window:
                 logger.info("Remote caller inside passkey approval window: dangerous commands run without a prompt")
             else:

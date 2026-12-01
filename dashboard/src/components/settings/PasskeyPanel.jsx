@@ -13,12 +13,16 @@ export default function PasskeyPanel() {
   const [pairing, setPairing] = useState(null)
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
+  const [activity, setActivity] = useState(null)
 
   const refresh = useCallback(async () => {
     try { setStatus(await api.getPasskeyStatus()); setError('') }
     catch (caught) { setError(caught.message || 'Could not load passkey status') }
   }, [])
   useEffect(() => { refresh() }, [refresh])
+  useEffect(() => {
+    if (status?.local) api.getRemoteActivity().then(setActivity).catch(() => setActivity(null))
+  }, [status?.local])
 
   const run = async work => {
     setBusy(true)
@@ -29,6 +33,7 @@ export default function PasskeyPanel() {
 
   const makeCode = () => run(async () => setPairing(await api.createPairingCode()))
   const remove = id => run(async () => { await api.removePasskey(id); await refresh(); toast.success('Passkey removed') })
+  const clearActivity = () => run(async () => { await api.clearRemoteActivity(); setActivity(await api.getRemoteActivity()); toast.success('Activity cleared') })
   const endWindow = () => run(async () => { await api.revokeApprovals(); await refresh(); toast.success('Approvals ended') })
   const setUp = () => run(async () => {
     const begun = await api.passkeyRegisterBegin(code.trim())
@@ -87,6 +92,27 @@ export default function PasskeyPanel() {
               className="mt-1 block w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-lg tracking-widest" />
           </label>
           <button type="button" className="rounded-xl border border-white/15 px-4 py-2" disabled={busy || wrongHost || !passkeysSupported() || code.length !== 8} onClick={setUp}>Set up passkey</button>
+        </div>
+      )}
+
+      {status.local && activity && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base">Recent remote activity</h3>
+            <button type="button" className="rounded-xl border border-white/15 px-3 py-1 text-sm" disabled={busy || activity.events.length === 0} onClick={clearActivity}>Clear</button>
+          </div>
+          <p className="text-sm text-white/65">{activity.active_approvals} approval window{activity.active_approvals === 1 ? '' : 's'} open right now. <button type="button" className="underline" disabled={busy} onClick={endWindow}>End all</button></p>
+          {activity.events.length === 0 ? <p className="text-sm text-white/55">Nothing from outside this PC yet.</p> : (
+            <ul className="space-y-2 text-sm">
+              {activity.events.map((item, index) => (
+                <li key={`${item.time}-${index}`} className="rounded-xl border border-white/10 p-3">
+                  <span className="font-medium">{item.event.replace(/_/g, ' ')}</span>
+                  <small className="ml-2 text-white/50">{item.time?.replace('T', ' ').slice(0, 19)}</small>
+                  {(item.text || item.what || item.caller || item.path) && <div className="mt-1 break-words text-white/65">{item.text || item.what || [item.caller, item.path].filter(Boolean).join(' ')}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

@@ -259,3 +259,46 @@ async def test_pc_can_still_approve_with_a_plain_tap(tmp_path, monkeypatch):
 
     assert response.status_code == 200
     executor.execute_multiple.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_activity_feed_is_for_the_pc_only(tmp_path, monkeypatch):
+    service = make_service(tmp_path)
+    monkeypatch.setattr("src.utils.audit.recent", lambda limit=30: [{"time": "2026-12-02T10:00:00", "event": "blocked"}])
+    remote = await call(monkeypatch, service, "GET", "/api/v1/passkeys/activity", **REMOTE)
+    local = await call(monkeypatch, service, "GET", "/api/v1/passkeys/activity")
+    assert remote.status_code == 403
+    assert local.status_code == 200 and local.json()["events"][0]["event"] == "blocked"
+    assert local.json()["active_approvals"] == 0
+
+
+def test_recent_reads_newest_first_and_skips_damage(tmp_path, monkeypatch):
+    import src.utils.audit as audit_module
+
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "remote_audit.jsonl").write_text('not json\n{"event":"a"}\n{"event":"b"}\n', encoding="utf-8")
+    monkeypatch.setattr("src.utils.paths.app_root", lambda: tmp_path)
+    assert [item["event"] for item in audit_module.recent(5)] == ["b", "a"]
+
+
+def test_clear_empties_the_audit_trail(tmp_path, monkeypatch):
+    import src.utils.audit as audit_module
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "remote_audit.jsonl").write_text('{"event":"a"}\n', encoding="utf-8")
+    (logs / "remote_audit.jsonl.1").write_text('{"event":"old"}\n', encoding="utf-8")
+    monkeypatch.setattr("src.utils.paths.app_root", lambda: tmp_path)
+    assert audit_module.clear() == 2
+    assert audit_module.recent(5) == []
+    assert not (logs / "remote_audit.jsonl.1").exists()
+
+
+@pytest.mark.asyncio
+async def test_only_the_pc_can_clear_the_activity_list(tmp_path, monkeypatch):
+    cleared = []
+    monkeypatch.setattr("src.utils.audit.clear", lambda: cleared.append(1) or 1)
+    service = make_service(tmp_path)
+    remote = await call(monkeypatch, service, "DELETE", "/api/v1/passkeys/activity", **REMOTE)
+    local = await call(monkeypatch, service, "DELETE", "/api/v1/passkeys/activity")
+    assert remote.status_code == 403 and local.status_code == 200 and cleared == [1]

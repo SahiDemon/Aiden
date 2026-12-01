@@ -1198,6 +1198,8 @@ class AidenAssistant:
         if not held:
             return commands, None
         pending = get_remote_confirmations().add(held)
+        from src.utils.audit import audit
+        audit("held", confirmation=pending.id, what=pending.summary)
         from src.api.passkeys import get_passkey_service
         await broadcast_message("confirmation_request", {**pending.public(), "requires_passkey": get_passkey_service().enrolled})
         reply = f"I need your OK before I {pending.summary}. Approve it on your screen."

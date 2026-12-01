@@ -174,6 +174,14 @@ class ApiClient {
     return this.request(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' })
   }
 
+  async getRemoteActivity() {
+    return this.request('/passkeys/activity')
+  }
+
+  async clearRemoteActivity() {
+    return this.request('/passkeys/activity', { method: 'DELETE' })
+  }
+
   async revokeApprovals() {
     return this.request('/passkeys/revoke-grants', { method: 'POST' })
   }

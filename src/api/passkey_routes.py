@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from src.api.passkeys import GRANT_COOKIE, PasskeyError, get_passkey_service
 from src.execution.remote_confirmation import is_local_origin
+from src.utils.audit import audit
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -61,10 +62,35 @@ async def passkey_status(request: Request):
     }
 
 
+@router.get("/activity")
+async def remote_activity(request: Request, limit: int = 30):
+    """Recent remote activity for the PC owner: who reached Aiden from outside and what happened."""
+    require_local(request)
+    from src.utils.audit import recent
+
+    return {
+        "success": True,
+        "events": recent(max(1, min(limit, 100))),
+        "active_approvals": get_passkey_service().active_grants(),
+    }
+
+
+@router.delete("/activity")
+async def clear_remote_activity(request: Request):
+    """Wipe the activity list. The PC owner only; the wipe itself is the first new entry."""
+    require_local(request)
+    from src.utils.audit import audit as write_audit, clear
+
+    clear()
+    write_audit("activity_cleared")
+    return {"success": True}
+
+
 @router.post("/pairing-code")
 async def pairing_code(request: Request):
     """Only the PC can mint a code, so a stolen login cannot add its own passkey."""
     require_local(request)
+    audit("pairing_code_created")
     try:
         return {"success": True, **get_passkey_service().create_pairing_code()}
     except PasskeyError as exc:
@@ -81,6 +107,7 @@ async def register_begin(body: RegisterBegin):
 
 @router.post("/register/finish")
 async def register_finish(body: RegisterFinish):
+    audit("passkey_register_finish")
     try:
         return {"success": True, **get_passkey_service().finish_registration(body.session, body.credential, body.name or "")}
     except PasskeyError as exc:
@@ -90,6 +117,7 @@ async def register_finish(body: RegisterFinish):
 @router.delete("/{credential_id}")
 async def remove_passkey(credential_id: str, request: Request):
     require_local(request)
+    audit("passkey_removed", credential=credential_id[:8])
     if not get_passkey_service().remove(credential_id):
         raise HTTPException(status_code=404, detail="No such passkey.")
     return {"success": True}
