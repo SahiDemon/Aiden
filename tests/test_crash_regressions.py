@@ -107,19 +107,17 @@ def test_stop_playback_now_from_thread():
 
 # 4. Main startup block initialises pygame before TTS imports
 
-def test_main_startup_sets_mixer_flags():
+def test_main_startup_sets_mixer_flags(monkeypatch):
     """
     The startup block in main.py must mark the mixer as initialized so that
     the first tts.stop() call doesn't hit an uninitialized mixer.
     """
+    import pygame
     import src.speech.tts as tts_mod
 
-    # Simulate the main.py startup block
-    import pygame
-    if not pygame.mixer.get_init():
-        pygame.mixer.init()
-    tts_mod._MIXER_INITIALIZED = True
-    tts_mod.PYGAME_AVAILABLE = True
+    monkeypatch.setattr(pygame.mixer, "get_init", lambda: (44100, -16, 2))  # no real audio device needed (CI has none)
+    monkeypatch.setattr(tts_mod, "_MIXER_INITIALIZED", True)
+    monkeypatch.setattr(tts_mod, "PYGAME_AVAILABLE", True)
 
     # Now _ensure_mixer() should immediately return True without re-running init
     assert tts_mod._ensure_mixer() is True
