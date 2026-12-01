@@ -70,7 +70,6 @@ class PasskeyService:
         self._challenges: Dict[str, Dict[str, Any]] = {}
         self._grants: Dict[str, float] = {}  # sha256(token) -> expiry
 
-    # ---- credential storage -------------------------------------------------
     def _load(self) -> Dict[str, Any]:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -122,7 +121,6 @@ class PasskeyService:
                 self._grants.clear()  # no passkeys left means no standing approvals either
             return True
 
-    # ---- pairing code (minted on the PC) ------------------------------------
     def create_pairing_code(self) -> Dict[str, Any]:
         if not self.configured:
             raise PasskeyError("Set API_WEBAUTHN_RP_ID to your public hostname first.")
@@ -143,7 +141,6 @@ class PasskeyService:
             self._pairing = None
         return False
 
-    # ---- challenges ----------------------------------------------------------
     def _store_challenge(self, key: str, challenge: bytes, purpose: str) -> None:
         now = self._clock()
         for stale in [k for k, v in self._challenges.items() if v["expires"] < now]:
@@ -156,7 +153,6 @@ class PasskeyService:
             raise PasskeyError("That request expired. Try again.")
         return entry["challenge"]
 
-    # ---- registration --------------------------------------------------------
     def begin_registration(self, code: str) -> Dict[str, Any]:
         from webauthn import generate_registration_options, options_to_json
         from webauthn.helpers.structs import (
@@ -218,7 +214,6 @@ class PasskeyService:
         logger.warning("Passkey registered: %s", entry["name"])
         return {"id": entry["id"], "name": entry["name"]}
 
-    # ---- approval --------------------------------------------------------------
     def begin_assertion(self, confirmation_id: str) -> Dict[str, Any]:
         from webauthn import generate_authentication_options, options_to_json
         from webauthn.helpers.structs import PublicKeyCredentialDescriptor, UserVerificationRequirement
@@ -260,7 +255,6 @@ class PasskeyService:
             match["sign_count"] = int(verified.new_sign_count)
             self._save(data)
 
-    # ---- grant window ------------------------------------------------------------
     @staticmethod
     def _hash(token: str) -> str:
         return hashlib.sha256(token.encode()).hexdigest()

@@ -6,7 +6,6 @@ import asyncio
 import sys
 from pathlib import Path
 
-# Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.database.redis_client import get_redis_client
@@ -27,12 +26,10 @@ async def clear_tts_cache():
         # Delete all keys matching tts_audio:*
         print("🔍 Searching for cached TTS audio...")
         
-        # Get all TTS cache keys
         cursor = 0
         keys_deleted = 0
         
         while True:
-            # Use SCAN to iterate through keys
             cursor, keys = await redis.client.scan(
                 cursor=cursor,
                 match="tts_audio:*",
@@ -40,7 +37,6 @@ async def clear_tts_cache():
             )
             
             if keys:
-                # Delete the keys
                 deleted = await redis.client.delete(*keys)
                 keys_deleted += deleted
                 print(f"   Deleted {deleted} cached audio files...")

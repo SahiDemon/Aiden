@@ -60,7 +60,6 @@ class NeonDBClient:
                 connect_args=connect_args
             )
             
-            # Create session maker
             self.session_maker = async_sessionmaker(
                 self.engine,
                 class_=AsyncSession,
@@ -68,7 +67,6 @@ class NeonDBClient:
             )
             
             logger.info("Testing Neon DB connection...")
-            # Test connection with timeout
             try:
                 await asyncio.wait_for(self._test_connection(), timeout=60)
             except Exception as test_error:
@@ -180,7 +178,6 @@ class NeonDBClient:
                 await session.rollback()
                 raise
     
-    # Conversation operations
     async def create_conversation(
         self,
         user_id: str = "default",
@@ -289,7 +286,6 @@ class NeonDBClient:
             if conv:
                 await session.delete(conv)
 
-    # Message operations
     async def add_message(
         self,
         conversation_id: str,
@@ -345,7 +341,6 @@ class NeonDBClient:
             )
             return result.scalars().all()
     
-    # Command history operations
     async def log_command(
         self,
         command_type: str,
@@ -386,7 +381,6 @@ class NeonDBClient:
             result = await session.execute(query)
             return result.scalars().all()
     
-    # User preferences operations
     async def get_user_preferences(self, user_id: str = "default") -> Optional[UserPreferences]:
         """Get user preferences"""
         async with self.session() as session:
@@ -423,7 +417,6 @@ class NeonDBClient:
             await session.refresh(prefs)
             return prefs
     
-    # Timer operations
     async def create_timer(
         self,
         action: str,
@@ -538,7 +531,6 @@ class NeonDBClient:
             return False
 
 
-# Global client instance
 _db_client: Optional[NeonDBClient] = None
 _db_connect_lock = asyncio.Lock()
 

@@ -124,8 +124,6 @@ async def test_access_health_open_for_tunnel_probe():
     assert response.status_code == 200
 
 
-# ---- rate limiting and audit ---------------------------------------------------
-
 @pytest.mark.asyncio
 async def test_remote_message_flood_is_rate_limited_but_local_is_not(monkeypatch):
     monkeypatch.setattr("src.api.access_control.audit", lambda *a, **k: None)

@@ -14,7 +14,6 @@ import pyaudio
 import vosk
 import wave
 
-# Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
@@ -34,22 +33,18 @@ class WakeWordDebugger:
         self.settings = get_settings()
         self.wake_word = self.settings.app.wake_word.lower()
         
-        # Vosk model for continuous transcription
         self.model_path = self.settings.speech.vosk_model_path or "vosk_models/vosk-model-small-en-us-0.15"
         self.model = None
         self.recognizer = None
         
-        # Audio
         self.audio = None
         self.stream = None
         self.sample_rate = 16000
         
-        # Logging
         self.log_file = f"logs/wake_word_debug_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
         self.audio_log_dir = f"logs/wake_word_audio_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         os.makedirs(self.audio_log_dir, exist_ok=True)
         
-        # Detection tracking
         self.false_positive_count = 0
         self.true_positive_count = 0
         self.current_audio_buffer = []
@@ -65,7 +60,6 @@ class WakeWordDebugger:
         logger.info(f"Log file: {self.log_file}")
         logger.info(f"Audio clips will be saved to: {self.audio_log_dir}")
         
-        # Create log file with header
         with open(self.log_file, 'w', encoding='utf-8') as f:
             f.write("=" * 80 + "\n")
             f.write("WAKE WORD FALSE POSITIVE DEBUG LOG\n")
@@ -115,7 +109,6 @@ class WakeWordDebugger:
             if is_wake_word:
                 self._play_detection_sound()
             
-            # Also print to console
             print(f"\n[{timestamp}] {event_type}")
             print(f"  Text: '{text}'")
             print(f"  Energy: {energy:.2f}")
@@ -131,10 +124,8 @@ class WakeWordDebugger:
         try:
             filepath = os.path.join(self.audio_log_dir, filename)
             
-            # Combine audio chunks
             audio_bytes = b''.join(audio_data)
             
-            # Save as WAV
             with wave.open(filepath, 'wb') as wf:
                 wf.setnchannels(1)
                 wf.setsampwidth(2)  # 16-bit
@@ -163,7 +154,6 @@ class WakeWordDebugger:
         text = text.lower().strip()
         wake = self.wake_word.lower()
         
-        # Exact match
         if wake in text:
             return True
         
@@ -177,7 +167,6 @@ class WakeWordDebugger:
                     logger.debug(f"Matched variation: '{variation}' in '{text}'")
                     return True
         
-        # Fuzzy match
         if len(wake) >= 4:
             from difflib import SequenceMatcher
             words = text.split()
@@ -203,10 +192,8 @@ class WakeWordDebugger:
     async def run(self):
         """Main debug loop"""
         try:
-            # Load model
             self._load_model()
             
-            # Initialize audio
             self.audio = pyaudio.PyAudio()
             self.stream = self.audio.open(
                 format=pyaudio.paInt16,
@@ -228,10 +215,8 @@ class WakeWordDebugger:
             print("LISTENING... (Speak normally)")
             print("=" * 80 + "\n")
             
-            # Main loop
             while True:
                 try:
-                    # Read audio data
                     data = self.stream.read(4000, exception_on_overflow=False)
                     
                     # Add to buffer (for saving clips)
@@ -242,7 +227,6 @@ class WakeWordDebugger:
                     if len(self.current_audio_buffer) > max_chunks:
                         self.current_audio_buffer.pop(0)
                     
-                    # Calculate energy
                     energy = self._check_audio_energy(data)
                     
                     # Process with Vosk (final results only)
@@ -257,19 +241,16 @@ class WakeWordDebugger:
                             is_wake_word = self._is_wake_word_match(text)
                             
                             if is_wake_word:
-                                # Check debounce
                                 if self._should_process_detection():
                                     # WAKE WORD DETECTED!
                                     self.last_detection_time = time.time()
                                     
-                                    # Save audio clip
                                     clip_filename = f"detection_{datetime.now().strftime('%Y%m%d_%H%M%S')}.wav"
                                     audio_path = self._save_audio_clip(
                                         self.current_audio_buffer.copy(), 
                                         clip_filename
                                     )
                                     
-                                    # Log the detection
                                     self._log_event("WAKE WORD DETECTION", text, energy, timestamp, is_wake_word=True)
                                     
                                     # Wait for user input (false positive marker)
@@ -289,7 +270,6 @@ class WakeWordDebugger:
                                                 if char.lower() == b'f':
                                                     print("f")  # Echo
                                                     is_false_positive = True
-                                                    # Consume any rapid extra keys
                                                     while msvcrt.kbhit(): msvcrt.getch()
                                                     break
                                                 else:
@@ -333,7 +313,6 @@ class WakeWordDebugger:
                                 # Regular transcription (not wake word)
                                 self._log_event("TRANSCRIPTION", text, energy, timestamp, is_wake_word=False)
                     
-                    # Small delay
                     await asyncio.sleep(0.01)
                     
                 except KeyboardInterrupt:
@@ -347,7 +326,6 @@ class WakeWordDebugger:
         except Exception as e:
             logger.error(f"Fatal error in debugger: {e}", exc_info=True)
         finally:
-            # Cleanup
             if self.stream:
                 try:
                     self.stream.stop_stream()
@@ -361,7 +339,6 @@ class WakeWordDebugger:
                 except:
                     pass
             
-            # Write summary
             with open(self.log_file, 'a', encoding='utf-8') as f:
                 f.write("\n" + "=" * 80 + "\n")
                 f.write("DEBUG SESSION SUMMARY\n")

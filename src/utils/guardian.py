@@ -29,16 +29,12 @@ import tempfile
 from pathlib import Path
 from datetime import datetime
 
-# ---------------------------------------------------------------------------
 # Bootstrap: make sure we can find the project root even when called directly
-# ---------------------------------------------------------------------------
 _HERE = Path(__file__).resolve()
 PROJECT_ROOT = _HERE.parent.parent.parent          # Aiden/
 sys.path.insert(0, str(PROJECT_ROOT))
 
-# ---------------------------------------------------------------------------
 # Logging (plain, no-frills — guardian must stay lightweight)
-# ---------------------------------------------------------------------------
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [GUARDIAN] %(levelname)s %(message)s",
@@ -46,11 +42,9 @@ logging.basicConfig(
 )
 log = logging.getLogger("guardian")
 
-# ---------------------------------------------------------------------------
 # Sentinel file — when this file EXISTS Aiden should NOT be restarted.
 # Written by the tray "Exit Aiden" action before killing the process.
 # Deleted by the guardian after it reads it (one-shot).
-# ---------------------------------------------------------------------------
 SENTINEL_PATH = PROJECT_ROOT / "src" / "temp" / ".guardian_stop"
 
 # Written by Aiden when it asks Windows to shut down or restart, so the child
@@ -59,10 +53,8 @@ OS_SHUTDOWN_PATH = PROJECT_ROOT / "src" / "temp" / ".os_shutdown"
 OS_SHUTDOWN_MARKER_TTL = 120   # An older marker says nothing about this exit
 SHUTDOWN_GRACE_SECONDS = 90    # Still alive after this = shutdown was cancelled
 
-# ---------------------------------------------------------------------------
 # PID file — lets external tools (stop_aiden.ps1 etc.) find Aiden's PID
 # without having to scan all processes.
-# ---------------------------------------------------------------------------
 PID_FILE = PROJECT_ROOT / "src" / "temp" / ".aiden.pid"
 
 # The PowerShell launcher returns immediately in normal mode, so its mutex
@@ -148,17 +140,12 @@ def _shutdown_requested_by_aiden() -> bool:
         return False
 
 
-# ---------------------------------------------------------------------------
-# Restart policy
-# ---------------------------------------------------------------------------
 MIN_UPTIME_SECONDS = 10   # Shorter than this = crash-loop back-off applies
 MAX_RESTARTS       = 10   # Give up after this many rapid consecutive crashes
 BACKOFF_SECONDS    = [2, 4, 8, 15, 30]  # Progressive delays (last is reused)
 CLEAN_EXIT_CODES   = {0}  # Process exit codes treated as "user wanted this"
 
-# ---------------------------------------------------------------------------
 # Voice announcements — read .env for the same voice Aiden uses
-# ---------------------------------------------------------------------------
 _DOTENV = PROJECT_ROOT / ".env"
 
 def _read_env_voice() -> str:
@@ -209,7 +196,6 @@ def _speak(text: str) -> None:
         if not _ensure_pygame():
             return
 
-        # Generate speech to a temp file
         tmp = Path(tempfile.mktemp(suffix=".mp3"))
 
         async def _gen():
@@ -237,10 +223,6 @@ def _speak(text: str) -> None:
     except Exception as exc:
         log.debug(f"Guardian speak failed (non-critical): {exc}")
 
-
-# ---------------------------------------------------------------------------
-# Helper utilities
-# ---------------------------------------------------------------------------
 
 def _sentinel_present() -> bool:
     return SENTINEL_PATH.exists()
@@ -286,10 +268,6 @@ def _build_cmd(debug: bool, extra_args: list[str]) -> list[str]:
     return cmd
 
 
-# ---------------------------------------------------------------------------
-# Main watchdog loop
-# ---------------------------------------------------------------------------
-
 def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> None:
     extra_args = extra_args or []
     cmd = _build_cmd(debug, extra_args)
@@ -310,9 +288,6 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
     _clear_os_shutdown()
 
     while True:
-        # ----------------------------------------------------------------
-        # Pre-launch checks
-        # ----------------------------------------------------------------
         if _sentinel_present():
             log.info("Sentinel file present — clean exit requested. Guardian stopping.")
             _clear_sentinel()
@@ -329,9 +304,6 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
             _clear_pid()
             return
 
-        # ----------------------------------------------------------------
-        # Launch Aiden
-        # ----------------------------------------------------------------
         launch_time = time.monotonic()
         started_at = datetime.now().strftime("%H:%M:%S")
         log.info(
@@ -371,9 +343,6 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
         _write_pid(proc.pid)
         log.info(f"Aiden started — PID {proc.pid}")
 
-        # ----------------------------------------------------------------
-        # Wait for Aiden to exit
-        # ----------------------------------------------------------------
         proc.wait()
         uptime = time.monotonic() - launch_time
         exit_code = proc.returncode
@@ -385,9 +354,6 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
             f"uptime {uptime:.1f}s"
         )
 
-        # ----------------------------------------------------------------
-        # Post-exit decision
-        # ----------------------------------------------------------------
 
         # 1. Did the user ask for a clean stop via sentinel?
         if _sentinel_present():
@@ -449,11 +415,9 @@ def run_guardian(debug: bool = False, extra_args: list[str] | None = None) -> No
         time.sleep(delay)
 
 
-# ---------------------------------------------------------------------------
 # Guardian self-protection: ignore SIGINT so Ctrl+C in the console only
 # stops the guardian's interactive session, not the watched child.
 # The child handles its own SIGINT separately.
-# ---------------------------------------------------------------------------
 def _setup_signals() -> None:
     def handle_sigint(signum, frame):
         log.info("Guardian received SIGINT/Ctrl+C. Cleaning up and exiting...")
@@ -470,10 +434,6 @@ def _setup_signals() -> None:
         except Exception:
             pass
 
-
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 
 def _parse_args() -> tuple[bool, list[str]]:
     parser = argparse.ArgumentParser(

@@ -9,7 +9,6 @@ from collections import Counter
 from datetime import datetime
 from typing import List, Dict
 
-# Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
@@ -30,7 +29,6 @@ class LogAnalyzer:
             with open(self.log_file, 'r', encoding='utf-8') as f:
                 content = f.read()
             
-            # Split into events
             events = content.split('\n\n')
             
             
@@ -40,7 +38,6 @@ class LogAnalyzer:
                 
                 # Check if it's a wake word detection
                 if 'WAKE WORD DETECTION' in event or '*** WAKE WORD DETECTED ***' in event:
-                    # Extract details
                     timestamp_match = re.search(r'\[([\d\-: .]+)\]', event)
                     text_match = re.search(r"Text: '([^']+)'", event)
                     energy_match = re.search(r'Energy: ([\d.]+)', event)
@@ -60,7 +57,6 @@ class LogAnalyzer:
                         else:
                             self.true_positives.append(detection)
                 
-                # Regular transcription
                 elif 'TRANSCRIPTION' in event or 'Transcription' in event:
                     text_match = re.search(r"Text: '([^']+)'", event)
                     energy_match = re.search(r'Energy: ([\d.]+)', event)
@@ -93,7 +89,6 @@ class LogAnalyzer:
         # Count words/phrases that triggered false positives
         fp_texts = [fp['text'].lower() for fp in self.false_positives]
         
-        # Extract individual words
         all_words = []
         for text in fp_texts:
             all_words.extend(text.split())
@@ -101,7 +96,6 @@ class LogAnalyzer:
         word_counts = Counter(all_words)
         phrase_counts = Counter(fp_texts)
         
-        # Analyze energy levels
         fp_energies = [fp['energy'] for fp in self.false_positives]
         avg_fp_energy = sum(fp_energies) / len(fp_energies)
         min_fp_energy = min(fp_energies)
@@ -145,7 +139,6 @@ class LogAnalyzer:
         if not fp_analysis or not tp_analysis:
             return ["Not enough data to generate recommendations"]
         
-        # Calculate accuracy
         total = fp_analysis['total'] + tp_analysis['total']
         if total > 0:
             accuracy = (tp_analysis['total'] / total) * 100
@@ -159,14 +152,12 @@ class LogAnalyzer:
             else:
                 recommendations.append(f"✓ EXCELLENT: Accuracy is {accuracy:.1f}%")
         
-        # Energy-based recommendations
         if fp_analysis['avg_energy'] < 200:
             recommendations.append("💡 False positives have low energy - increase SPEECH_PORCUPINE_MIN_ENERGY to 250")
         
         if fp_analysis['min_energy'] < 150:
             recommendations.append("💡 Some false positives are very quiet - consider increasing min_energy threshold")
         
-        # Pattern-based recommendations
         if fp_analysis['common_words']:
             top_words = [word for word, _ in fp_analysis['common_words'][:3]]
             if any(word in ['aid', 'aiding', 'in'] for word in top_words):
@@ -175,7 +166,6 @@ class LogAnalyzer:
             if any(word in ['eaten', 'eating', 'eden'] for word in top_words):
                 recommendations.append("💡 Similar-sounding words detected - consider custom Porcupine model")
         
-        # Frequency-based recommendations
         if fp_analysis['total'] > tp_analysis['total'] * 2:
             recommendations.append("💡 False positives outnumber true positives 2:1 - significantly lower sensitivity")
         
@@ -193,7 +183,6 @@ class LogAnalyzer:
         print(f"Analysis Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print("=" * 80)
         
-        # Overall stats
         print("\n📊 OVERALL STATISTICS")
         print("-" * 80)
         total_detections = len(self.detections)
@@ -206,7 +195,6 @@ class LogAnalyzer:
             print("No detections found in log file")
             return
         
-        # False positive analysis
         fp_analysis = self.analyze_false_positive_patterns()
         if fp_analysis:
             print("\n❌ FALSE POSITIVE ANALYSIS")
@@ -223,7 +211,6 @@ class LogAnalyzer:
             for phrase, count in fp_analysis['common_phrases'][:5]:
                 print(f"  '{phrase}': {count} times")
         
-        # True positive analysis
         tp_analysis = self.analyze_true_positive_patterns()
         if tp_analysis:
             print("\n✓ TRUE POSITIVE ANALYSIS")
@@ -232,7 +219,6 @@ class LogAnalyzer:
             print(f"Average Energy: {tp_analysis['avg_energy']:.2f}")
             print(f"Energy Range: {tp_analysis['min_energy']:.2f} - {tp_analysis['max_energy']:.2f}")
         
-        # Recommendations
         recommendations = self.generate_recommendations(fp_analysis, tp_analysis)
         if recommendations:
             print("\n💡 RECOMMENDATIONS")
@@ -240,7 +226,6 @@ class LogAnalyzer:
             for i, rec in enumerate(recommendations, 1):
                 print(f"{i}. {rec}")
         
-        # Suggested settings
         print("\n⚙️ SUGGESTED SETTINGS")
         print("-" * 80)
         
@@ -258,7 +243,6 @@ class LogAnalyzer:
             print("SPEECH_PORCUPINE_MIN_ENERGY=150")
             print("SPEECH_PORCUPINE_DEBOUNCE_SECONDS=1.5")
         else:
-            # Balanced
             print("Add these to your .env file:")
             print("SPEECH_PORCUPINE_SENSITIVITY=0.5")
             print("SPEECH_PORCUPINE_MIN_ENERGY=200")
@@ -278,11 +262,9 @@ def main():
     print("WAKE WORD LOG ANALYZER")
     print("=" * 80)
     
-    # Get log file
     if len(sys.argv) > 1:
         log_file = sys.argv[1]
     else:
-        # Find most recent log file
         log_dir = "logs"
         if not os.path.exists(log_dir):
             print(f"ERROR: Logs directory not found: {log_dir}")
@@ -295,7 +277,6 @@ def main():
             print("Run the debugger first: .\\run_wake_word_debug.ps1")
             sys.exit(1)
         
-        # Get most recent
         log_files.sort(reverse=True)
         log_file = os.path.join(log_dir, log_files[0])
         print(f"Using most recent log file: {log_file}")
@@ -304,7 +285,6 @@ def main():
         print(f"ERROR: Log file not found: {log_file}")
         sys.exit(1)
     
-    # Analyze
     analyzer = LogAnalyzer(log_file)
     analyzer.parse_log()
     analyzer.print_report()

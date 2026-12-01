@@ -43,7 +43,6 @@ class SpotifyClient:
         self._background_refresh_task: Optional[asyncio.Task] = None
         self._rejected_refresh_token: Optional[str] = None
 
-    # ------------------------------------------------------------------ Helpers
     def is_enabled(self) -> bool:
         cfg = self.settings.spotify
         if not httpx:
@@ -237,7 +236,6 @@ class SpotifyClient:
         finally:
             server.shutdown()
             server.server_close()
-            # Resume wake word detector
             if wake_word_paused:
                 try:
                     from src.main import wake_word_manager
@@ -308,7 +306,6 @@ class SpotifyClient:
             # If JSON parsing fails, return None for empty/invalid responses
             return None
 
-    # ---------------------------------------------------------------- Playback
     async def get_current_playback(self) -> Optional[Dict[str, Any]]:
         try:
             data = await self._api_request("GET", "/me/player")
@@ -373,7 +370,6 @@ class SpotifyClient:
         payload = {"device_ids": [device_id], "play": play}
         await self._api_request("PUT", "/me/player", json_body=payload)
 
-    # ---------------------------------------------------------------- Search & Devices
     async def get_devices(self) -> List[Dict[str, Any]]:
         data = await self._api_request("GET", "/me/player/devices")
         return data.get("devices", []) if data else []
@@ -391,7 +387,6 @@ class SpotifyClient:
             await self._client.aclose()
 
 
-# Global instance -------------------------------------------------------------
 _spotify_client: Optional[SpotifyClient] = None
 
 

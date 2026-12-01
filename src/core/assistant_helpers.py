@@ -518,12 +518,9 @@ def build_fan_spoken_response(payload: Any) -> Optional[str]:
     return None
 
 
-# ---------------------------------------------------------------------------
 # Speak-before-execute classification
-#
 # Normally Aiden speaks the brain's planned reply ("Okay, I'll turn off the
 # fan") while the commands run, and only speaks again if a command FAILS.
-#
 # RESULT_DEPENDENT: the spoken answer is built from what the command returns,
 #   so the reply must wait for the result:
 #     system_control  system.battery_status / cpu_usage / gpu_status
@@ -532,11 +529,9 @@ def build_fan_spoken_response(payload: Any) -> Optional[str]:
 #     media_control   target jellyfin + any play* action (it picks the episode)
 #   A plan also waits when it is a question (intent "question" or a reply that
 #   ends in "?"), expects a follow-up, or came from a needs_context two-pass.
-#
 # SPEAK_THEN_ACT: the action would cut the reply off (power actions, the app
 #   exiting/restarting, scheduled commands). The reply is spoken first and
 #   playback is awaited before these commands run.
-# ---------------------------------------------------------------------------
 RESULT_DEPENDENT_ACTIONS: Dict[str, frozenset] = {
     "system_control": frozenset({"system.battery_status", "system.cpu_usage", "system.gpu_status"}),
     "media_control": frozenset({"get_current_track", "identify", "what_song"}),

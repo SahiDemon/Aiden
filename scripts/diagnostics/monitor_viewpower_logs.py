@@ -11,11 +11,9 @@ from colorama import init, Fore, Style
 
 init(autoreset=True)
 
-# ViewPower datalog path
 DATALOG_DIR = r"C:\ViewPower\datalog"
 INFO_LOG = r"C:\ViewPower\log\info.log"
 
-# Event codes from observations
 EVENT_CODES = {
     '000000': 'Normal operation',
     '000001': 'Communication established / System started',
@@ -23,7 +21,6 @@ EVENT_CODES = {
     '000100': 'Battery low',
     '001000': 'AVR active',
     '001010': 'AC failure + AVR',
-    # Add more as we discover them
 }
 
 def get_today_log():
@@ -74,13 +71,10 @@ def monitor_info_log_realtime():
     print(f"{Fore.YELLOW}Disconnect AC power to see mode change to BATTERY MODE")
     print(f"{Fore.YELLOW}Press Ctrl+C to stop\n")
     
-    # Track state changes
     last_mode = None
     last_status_bits = None
     
-    # Open file and seek to end
     with open(INFO_LOG, 'r', encoding='utf-8', errors='ignore') as f:
-        # Go to end of file
         f.seek(0, 2)
         
         try:
@@ -88,7 +82,6 @@ def monitor_info_log_realtime():
                 line = f.readline()
                 
                 if line:
-                    # Look for QS command responses
                     if 'command:QSvalue' in line:
                         try:
                             # Extract response: (244.3 244.3 244.3 030 50.0 27.2 --.- 00001001
@@ -96,7 +89,6 @@ def monitor_info_log_realtime():
                             # Find end before Chinese characters
                             data_str = line[start:].split('å')[0].strip()
                             
-                            # Parse the response
                             parts = data_str.strip('()').split()
                             
                             if len(parts) >= 8:
@@ -124,9 +116,7 @@ def monitor_info_log_realtime():
                                 # 22.0V  = 10% (Critical - shutdown!)
                                 # 20.0V  = Empty (damage risk)
                                 
-                                # Calculate battery percentage
                                 if batt_v > 0:
-                                    # Linear approximation for lead-acid 24V
                                     if batt_v >= 27.0:
                                         batt_pct = 100
                                     elif batt_v <= 20.0:
@@ -154,7 +144,6 @@ def monitor_info_log_realtime():
                                         print(f"{Fore.RED}{Style.BRIGHT}🚨🚨🚨 CRITICAL: BATTERY LOW - SHUTDOWN RECOMMENDED! 🚨🚨🚨")
                                         print(f"{Fore.RED}{Style.BRIGHT}{'='*80}\n")
                                     
-                                    # Big alert on mode change
                                     elif current_mode != last_mode and last_mode is not None:
                                         print(f"\n{Fore.CYAN}{'='*80}")
                                         if on_battery:
@@ -163,7 +152,6 @@ def monitor_info_log_realtime():
                                             print(f"{Fore.GREEN}{Style.BRIGHT}✓✓✓ MODE CHANGE: AC POWER RESTORED - SWITCHED TO LINE MODE ✓✓✓")
                                         print(f"{Fore.CYAN}{'='*80}\n")
                                     
-                                    # Show current status
                                     mode_color = Fore.RED if on_battery else Fore.GREEN
                                     mode_icon = "🔋 BATTERY MODE" if on_battery else "⚡ LINE MODE"
                                     
@@ -182,7 +170,6 @@ def monitor_info_log_realtime():
                                     load_color = Fore.RED if load > 80 else (Fore.YELLOW if load > 50 else Fore.GREEN)
                                     print(f"{load_color}  Load:     {load}%")
                                     
-                                    # Color-code battery voltage and percentage
                                     batt_color = Fore.RED if voltage_critical else (Fore.YELLOW if batt_v < 24.0 else Fore.GREEN)
                                     batt_pct_color = Fore.RED if batt_pct < 20 else (Fore.YELLOW if batt_pct < 50 else Fore.GREEN)
                                     print(f"{batt_color}  Battery:  {batt_v:.1f}V {batt_pct_color}({batt_pct}%)")
@@ -194,7 +181,6 @@ def monitor_info_log_realtime():
                                     last_mode = current_mode
                                     last_status_bits = status_bits
                                 else:
-                                    # Just show a heartbeat indicator
                                     mode_symbol = "🔋" if on_battery else "⚡"
                                     alert_icon = " 🚨LOW" if critical_alert else ""
                                     batt_color = "\033[91m" if voltage_critical else ""
@@ -207,7 +193,6 @@ def monitor_info_log_realtime():
                                           end='\r')
                         
                         except Exception as e:
-                            # Silently skip parse errors
                             pass
                 else:
                     time.sleep(0.2)  # Check frequently for real-time updates
@@ -225,7 +210,6 @@ def parse_info_log():
         print(f"{Fore.RED}Info log not found!")
         return
     
-    # Read last 200 lines
     with open(INFO_LOG, 'r', encoding='utf-8', errors='ignore') as f:
         lines = f.readlines()[-200:]
     
@@ -233,7 +217,6 @@ def parse_info_log():
     
     for line in lines:
         if 'command:QSvalue' in line:
-            # Extract the response data
             # Example: command:QSvalue(244.3 244.3 244.3 030 50.0 27.2 --.- 00001001
             try:
                 start = line.index('(')
@@ -243,7 +226,6 @@ def parse_info_log():
                 pass
     
     if qs_responses:
-        # Show last 5 unique responses
         unique = []
         for resp in reversed(qs_responses):
             if resp not in unique:
@@ -281,7 +263,6 @@ def parse_qs_response(response):
             print(f"  Freq:   {Fore.WHITE}{freq:.1f}Hz")
             print(f"  Battery:{Fore.WHITE}{batt_v:.1f}V")
             
-            # Decode status bits
             on_battery = status.endswith('0')
             print(f"  Mode:   {Fore.RED if on_battery else Fore.GREEN}{'ON BATTERY' if on_battery else 'AC ONLINE'}")
     

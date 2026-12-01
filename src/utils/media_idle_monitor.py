@@ -30,7 +30,6 @@ except ImportError:
     PYCAW_AVAILABLE = False
 
 
-
 class LASTINPUTINFO(Structure):
     _fields_ = [
         ("cbSize", c_uint),
@@ -275,7 +274,6 @@ class MediaIdleMonitor:
             logger.error(f"Failed to execute shutdown command: {e}", exc_info=True)
 
 
-# Global instance
 _media_idle_monitor: Optional[MediaIdleMonitor] = None
 
 

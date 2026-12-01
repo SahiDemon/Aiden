@@ -68,7 +68,6 @@ class UPSMonitor:
         self.shutdown_threshold = shutdown_threshold
         self.polling_interval = polling_interval
         
-        # Callbacks
         self.on_power_lost = on_power_lost
         self.on_power_restored = on_power_restored
         self.on_battery_alert = on_battery_alert
@@ -76,7 +75,6 @@ class UPSMonitor:
         self.on_shutdown_request = on_shutdown_request
         self.main_event_loop = main_event_loop
         
-        # State tracking
         self.current_mode = PowerMode.UNKNOWN
         self.battery_voltage = 0.0
         self.battery_percentage = 0
@@ -84,7 +82,6 @@ class UPSMonitor:
         self.input_voltage = 0.0
         self.output_voltage = 0.0
         
-        # Time-based alert tracking
         self.power_lost_time = None
         self.first_alert_sent = False
         self.shutdown_confirmed = False
@@ -93,7 +90,6 @@ class UPSMonitor:
         self.first_alert_delay = 120  # 2 minutes
         self.absolute_deadline = 240  # 4 minutes (absolute max - force shutdown)
         
-        # Monitoring thread
         self.running = False
         self.monitor_thread = None
         
@@ -129,18 +125,15 @@ class UPSMonitor:
         """Main monitoring loop (runs in background thread)"""
         try:
             with open(self.info_log_path, 'r', encoding='utf-8', errors='ignore') as f:
-                # Seek to end of file
                 f.seek(0, 2)
                 
                 while self.running:
                     line = f.readline()
                     
                     if line:
-                        # Look for QS command responses
                         if 'command:QSvalue' in line:
                             self._parse_qs_response(line)
                     else:
-                        # No new data, sleep briefly
                         threading.Event().wait(self.polling_interval)
         
         except Exception as e:
@@ -154,7 +147,6 @@ class UPSMonitor:
             start = line.index('(')
             data_str = line[start:].split('å')[0].strip()
             
-            # Parse the response
             parts = data_str.strip('()').split()
             
             if len(parts) >= 8:
@@ -164,7 +156,6 @@ class UPSMonitor:
                 batt_v = float(parts[5])
                 status_bits = parts[7][:8] if len(parts[7]) >= 8 else parts[7]
                 
-                # Update state
                 self.input_voltage = input_v
                 self.output_voltage = output_v
                 self.load_percentage = load
@@ -183,7 +174,6 @@ class UPSMonitor:
                 # First bit: 1 = On Battery, 0 = On AC
                 on_battery = status_bits[0] == '1'
                 new_mode = PowerMode.BATTERY if on_battery else PowerMode.AC_ONLINE
-                               # Check for power mode change
                 if new_mode != self.current_mode and self.current_mode != PowerMode.UNKNOWN:
                     self._handle_power_mode_change(new_mode)
                 
@@ -210,20 +200,15 @@ class UPSMonitor:
             logger.info(f"Load: {self.load_percentage}%")
             logger.info(f"Time-based alerts: Immediate ask, 2min check-in, 4min force shutdown")
             
-            # Reset alert flags
             self.first_alert_sent = False
-            # Trigger callback
             if self.on_power_lost:
                 self._call_async_callback(self.on_power_lost)
         
         elif new_mode == PowerMode.AC_ONLINE and old_mode == PowerMode.BATTERY:
-            # Power restored
             logger.info("✅ Power restored - UPS back on line mode")
             
-            # Reset time tracking
             self.power_lost_time = None
             
-            # Reset flags
             self.first_alert_sent = False
             self.shutdown_confirmed = False
 
@@ -250,7 +235,6 @@ class UPSMonitor:
                 )
             return
         
-        # Time-based alerts
         if elapsed >= self.absolute_deadline:
             logger.error(f"🚨 4 MINUTES ON BATTERY - No response from user, forcing shutdown!")
             
@@ -301,11 +285,9 @@ class UPSMonitor:
         if confirmed:
             logger.info("User confirmed shutdown")
             
-            # Cancel timeout task
             if self.shutdown_timeout_task:
                 self.shutdown_timeout_task.cancel()
             
-            # Trigger shutdown
             if self.on_shutdown_request:
                 self._call_async_callback(
                     self.on_shutdown_request,
@@ -334,7 +316,6 @@ class UPSMonitor:
         }
 
 
-# Global instance
 _ups_monitor: Optional[UPSMonitor] = None
 
 

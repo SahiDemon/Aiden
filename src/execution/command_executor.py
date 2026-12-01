@@ -155,7 +155,6 @@ class CommandExecutor:
             error_message = str(e)
         
         finally:
-            # Log to database
             execution_time_ms = int((time.perf_counter() - start_time) * 1000)
             logger.info("[TIMING] Command action: %d ms | type=%s success=%s",
                         execution_time_ms, command_type, success)
@@ -211,7 +210,6 @@ class CommandExecutor:
                 results.append(result)
             return results
         else:
-            # Execute concurrently
             tasks = [
                 self.execute(command, conversation_id)
                 for command in commands
@@ -288,10 +286,8 @@ class CommandExecutor:
         sys_ctx = get_system_context()
         running_processes = await sys_ctx.get_running_processes(simplified=True)
         
-        # Normalize names for comparison
         target_lower = base_name.lower()
         
-        # Exact match first
         is_running = any(proc.get("name", "").lower() == target_lower for proc in running_processes)
         
         # If no exact match, try fuzzy contains match without .exe
@@ -580,7 +576,6 @@ class CommandExecutor:
                         return False, None
                 
                 case "get_status" | "status":
-                    # Get UPS status
                     from src.utils.ups_monitor import get_ups_monitor
                     ups_monitor = get_ups_monitor()
                     status = ups_monitor.get_status()
@@ -603,7 +598,6 @@ class CommandExecutor:
                     else:
                         message = f"UPS status unknown. Battery: {battery_pct}% ({battery_v:.1f}V), Load: {load_pct}%"
                     
-                    # Return enriched response
                     response_data = {
                         "type": "ups_status",
                         "message": message,
@@ -659,7 +653,6 @@ class CommandExecutor:
         # We'll use a delayed exit mechanism.
         # We can schedule a sys.exit() after a short delay to allow TTS to finish.
         
-        # Play dramatic outro sound
         try:
             import pygame  # type: ignore[import-untyped]
             from src.utils.paths import resource_path
@@ -726,7 +719,6 @@ class CommandExecutor:
             # Re-running just the python script is the standard way to "restart" a python app.
             
             try:
-                # Re-execute the current process
                 # os.execl(path, arg0, arg1, ...)
                 # path = executable
                 # arg0 = executable (convention)
@@ -736,7 +728,6 @@ class CommandExecutor:
                 logger.error(f"Restart failed: {e}")
                 os._exit(1)
 
-        # Schedule the restart
         asyncio.create_task(delayed_restart())
         
         return True, {"type": "restart_application", "message": "Restarting now..."}
@@ -866,13 +857,11 @@ class CommandExecutor:
         
         try:
             if timer_id:
-                # Cancel specific timer by ID
                 success = await self.timer_scheduler.cancel_timer(timer_id)
                 if success:
                     logger.info(f"Cancelled timer: {timer_id}")
                 return success
             elif action:
-                # Cancel all timers for specific action
                 count = await self.timer_scheduler.cancel_timers_by_action(action, user_id)
                 logger.info(f"Cancelled {count} {action} timers")
                 return count > 0
@@ -923,7 +912,6 @@ class CommandExecutor:
         return False
 
 
-# Global instance
 _command_executor: Optional[CommandExecutor] = None
 
 

@@ -56,7 +56,6 @@ class ProcessManager:
                 # Extract PID from string like "Chrome.exe (PID: 1234)"
                 pid_str = process_name.split("(PID:")[1].split(")")[0].strip()
                 pid = int(pid_str)
-                # Extract just the process name
                 process_name = process_name.split("(PID:")[0].strip()
                 logger.info(f"Extracted PID {pid} from process string")
             except (IndexError, ValueError) as e:
@@ -72,13 +71,11 @@ class ProcessManager:
             return await self.kill_process_by_pid(pid)
         
         try:
-            # Use system context to find running processes
             from src.utils.system_context import get_system_context
             sys_ctx = get_system_context()
             matching_processes = await sys_ctx.find_process(process_name)
             
             if not matching_processes:
-                # Fallback to legacy mapping
                 actual_name = self.process_name_mappings.get(process_name, process_name)
                 if not actual_name.endswith('.exe'):
                     actual_name = f"{actual_name}.exe"
@@ -89,7 +86,6 @@ class ProcessManager:
                 
                 matching_processes = [{"name": actual_name, "pid": None}]
             
-            # Kill all matching processes
             killed_any = False
             pid_targets = [proc for proc in matching_processes if proc.get("pid")]
             # Chromium has many helpers. Await all exits, but avoid serial
@@ -205,7 +201,6 @@ class ProcessManager:
             return False
 
 
-# Global instance
 _process_manager: Optional[ProcessManager] = None
 
 

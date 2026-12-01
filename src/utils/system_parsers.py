@@ -77,7 +77,6 @@ def parse_netsh_wlan_interfaces(output: str) -> List[Dict[str, str]]:
         current[key.strip().lower()] = value.strip()
     if current:
         interfaces.append(current)
-    # Normalize keys we use
     normalized: List[Dict[str, str]] = []
     for iface in interfaces:
         if "name" not in iface and "ssid" not in iface:

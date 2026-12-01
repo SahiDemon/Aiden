@@ -2,14 +2,11 @@
 Aiden AI Assistant - Main Entry Point
 Unified application with hidden tray + optional web dashboard
 """
-# -----------------------------------------------------------------------
 # MUST be the very first code that runs — before ANY other import.
-#
 # When Aiden.exe is launched with --debug from a PowerShell / cmd window,
 # we attach to that parent console so all logging appears in the caller's
 # terminal.  If there is no parent console (double-click), AttachConsole
 # fails silently and the process stays hidden (tray-only).
-# -----------------------------------------------------------------------
 import sys
 import os
 from pathlib import Path
@@ -87,7 +84,6 @@ import signal
 import threading
 from typing import Optional
 
-# Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
@@ -155,7 +151,6 @@ def _apply_cli_overrides() -> None:
 
 _apply_cli_overrides()
 
-# Global state
 assistant: Optional[object] = None
 wake_word_detector: Optional[object] = None
 wake_word_manager: Optional[object] = None
@@ -358,7 +353,6 @@ def handle_toggle_wake_word():
             main_loop
         )
         
-        # Wait for completion
         try:
             new_state = future.result(timeout=10)
             logger.info(f"[TOGGLE] Wake word is now: {'ENABLED' if new_state else 'DISABLED'}")
@@ -471,12 +465,10 @@ async def initialize_services():
         # 3. Start API server
         logger.info(f"Starting API server on {settings.api.host}:{settings.api.port}...")
         
-        # Set voice activation callback for API server
         from src.api.server import set_voice_activation_callback, broadcast_update
         set_voice_activation_callback(handle_activation)
         logger.info("Voice activation callback set for API server")
         
-        # Set broadcast callback for voice status updates
         from src.utils.websocket_broadcast import set_broadcast_callback
         set_broadcast_callback(broadcast_update)
         logger.info("WebSocket broadcast callback set")
@@ -698,10 +690,8 @@ async def initialize_services():
                 from src.utils.ups_monitor import get_ups_monitor
                 from src.utils.ups_handler import get_ups_handler
                 
-                # Get handler for callbacks
                 ups_handler = get_ups_handler()
                 
-                # Initialize monitor with callbacks
                 ups_monitor = get_ups_monitor(
                     info_log_path=settings.ups.info_log_path,
                     alert_threshold=settings.ups.alert_threshold,
@@ -762,22 +752,18 @@ async def cleanup():
     logger.info("=" * 70)
     
     try:
-        # Stop overlay
         if overlay_launcher:
             logger.info("Stopping overlay...")
             overlay_launcher.stop()
         
-        # Stop wake word detector
         if wake_word_detector:
             logger.info("Stopping wake word detector...")
             wake_word_detector.stop()
         
-        # Stop hotkey listener
         if hotkey_listener:
             logger.info("Stopping hotkey listener...")
             hotkey_listener.stop()
         
-        # Stop toggle hotkey listener
         if toggle_hotkey_listener:
             logger.info("Stopping toggle hotkey listener...")
             toggle_hotkey_listener.stop()
@@ -786,7 +772,6 @@ async def cleanup():
             logger.info("Stopping stop-listening hotkey listener...")
             stop_listening_hotkey_listener.stop()
         
-        # Stop API server
         if api_server_task:
             logger.info("Stopping API server...")
             await stop_api_server()
@@ -843,11 +828,9 @@ def main():
         shutdown_event.clear()
         restart_event.clear()
 
-        # Setup signal handlers
         signal.signal(signal.SIGINT, signal_handler)
         signal.signal(signal.SIGTERM, signal_handler)
         
-        # Initialize services
         # Event loop policy already set at module level for Windows
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
@@ -887,7 +870,6 @@ def main():
         except KeyboardInterrupt:
             logger.info("Keyboard interrupt received")
         
-        # Cleanup
         loop.run_until_complete(cleanup())
 
         if restart_event.is_set():

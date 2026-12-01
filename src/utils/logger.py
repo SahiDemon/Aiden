@@ -52,14 +52,12 @@ def setup_logger(
     logger = logging.getLogger(name)
     logger.setLevel(level)
     
-    # Remove existing handlers
     logger.handlers = []
     
     # Create logs directory if it doesn't exist
     log_path = Path(log_file)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     
-    # File handler with rotation
     file_handler = RotatingFileHandler(
         log_file,
         maxBytes=max_bytes,
@@ -73,7 +71,6 @@ def setup_logger(
     file_handler.setFormatter(file_formatter)
     file_handler.setLevel(level)
     
-    # Console handler with colors
     # Set encoding to utf-8 for Windows console compatibility when stdout is available.
     stream = sys.stdout if sys.stdout is not None else sys.stderr
     if sys.platform == "win32" and stream is not None and hasattr(stream, "buffer"):
@@ -104,7 +101,6 @@ def setup_logger(
     console_handler.setFormatter(console_formatter)
     console_handler.setLevel(level)
     
-    # Add handlers to logger
     logger.addHandler(file_handler)
     logger.addHandler(console_handler)
     

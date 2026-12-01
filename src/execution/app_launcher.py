@@ -103,7 +103,6 @@ class AppLauncher:
                         logger.info(f"Launching {app_name} from system context: {exe_path}")
                         return self._launch_exe(exe_path)
                 
-                # Try finding exe in install_path
                 if install_path and os.path.exists(install_path):
                     found_exe = self._find_exe_in_directory(install_path)
                     if found_exe:
@@ -125,7 +124,6 @@ class AppLauncher:
                         logger.info(f"Steam game detected before PATH check, launching via Steam: {steam_appid}")
                         return self._launch_steam_app(steam_appid)
             
-            # Now try PATH
             if self._try_launch_from_path(app_name_lower):
                 return True
             
@@ -152,7 +150,6 @@ class AppLauncher:
         """Find first .exe file in directory (limited depth for performance)"""
         try:
             for root, dirs, files in os.walk(directory):
-                # Limit depth
                 depth = root[len(directory):].count(os.sep)
                 if depth > max_depth:
                     continue
@@ -175,7 +172,6 @@ class AppLauncher:
         except Exception:
             pass
         
-        # Try with .exe extension
         if not app_name.endswith(".exe"):
             try:
                 subprocess.Popen(f"{app_name}.exe", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -188,12 +184,10 @@ class AppLauncher:
     
     async def _find_app_path(self, app_name: str) -> Optional[str]:
         """Search for application executable"""
-        # Get possible names
         possible_names = self.app_aliases.get(app_name, [app_name])
         if not app_name.endswith(".exe"):
             possible_names.append(f"{app_name}.exe")
         
-        # Search in common locations
         for search_path in self.common_search_paths:
             if not os.path.exists(search_path):
                 continue
@@ -246,7 +240,6 @@ class AppLauncher:
     async def _launch_from_start_menu(self, app_name: str) -> bool:
         """Try to launch from Windows Start Menu"""
         try:
-            # Common Start Menu locations
             start_menu_paths = [
                 os.path.join(os.environ.get("APPDATA", ""), "Microsoft\\Windows\\Start Menu\\Programs"),
                 os.path.join(os.environ.get("PROGRAMDATA", ""), "Microsoft\\Windows\\Start Menu\\Programs"),
@@ -287,9 +280,7 @@ class AppLauncher:
             query = (app_name_lower or "").strip().lower()
             q_norm = re.sub(r"\W+", "", query)
 
-            # Build library list from registry or fallbacks
             libs = self._get_steam_library_steamapps()
-            # Add hinted steamapps from install_path
             if install_path and "steamapps" in install_path.lower():
                 p = Path(install_path)
                 for parent in p.parents:
@@ -298,7 +289,6 @@ class AppLauncher:
                         if hinted not in libs:
                             libs.append(hinted)
                         break
-            # Dedupe libs with case-insensitive keys
             libs = list(dict.fromkeys([os.path.normcase(p) for p in libs]))
 
             # Parse manifests once with pre-computed normalized values for faster matching
@@ -459,11 +449,9 @@ class AppLauncher:
             # 1) New format: blocks like: "1" { "path" "D:\\SteamLibrary" ... }
             current_block: dict | None = None
             for ln in lines:
-                # Start of a numbered block
                 if re.match(r'^"\d+"\s*\{', ln):
                     current_block = {}
                     continue
-                # End of block
                 if ln == '}' and current_block is not None:
                     p = current_block.get("path")
                     if p and os.path.isdir(p):
@@ -485,7 +473,6 @@ class AppLauncher:
                         libs.append(path)
         except Exception:
             pass
-        # Deduplicate
         return list(dict.fromkeys(libs))
 
     def _parse_acf_quick(self, acf_path: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
@@ -582,7 +569,6 @@ class AppLauncher:
         return candidates
 
 
-# Global instance
 _app_launcher: Optional[AppLauncher] = None
 
 

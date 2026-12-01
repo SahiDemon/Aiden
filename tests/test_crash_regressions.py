@@ -15,13 +15,8 @@ import threading
 
 import pytest
 
-# Ensure project root on path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 def _reset_tts_module():
     """Force tts module into a fresh un-initialized state for isolation."""
@@ -30,9 +25,7 @@ def _reset_tts_module():
     tts_mod.PYGAME_AVAILABLE = True
 
 
-# ---------------------------------------------------------------------------
 # 1. _ensure_mixer() never raises, always returns a bool
-# ---------------------------------------------------------------------------
 
 def test_ensure_mixer_never_raises():
     """_ensure_mixer() must not raise even if pygame is broken/absent."""
@@ -48,9 +41,7 @@ def test_ensure_mixer_idempotent():
     assert len(results) == 1, "Multiple calls returned different values"
 
 
-# ---------------------------------------------------------------------------
 # 2. stop() safe before any sound plays (THE crash regression)
-# ---------------------------------------------------------------------------
 
 def test_stop_before_any_sound_does_not_crash():
     """
@@ -85,9 +76,7 @@ def test_stop_before_any_sound_does_not_crash():
         loop.close()
 
 
-# ---------------------------------------------------------------------------
 # 3. stop_playback_now() safe from a background thread (hotkey path)
-# ---------------------------------------------------------------------------
 
 def test_stop_playback_now_from_thread():
     """stop_playback_now() is called from hotkey threads — must be thread-safe."""
@@ -98,7 +87,6 @@ def test_stop_playback_now_from_thread():
 
     def _thread_stop():
         try:
-            # Build minimal engine
             engine = tts_mod.TTSEngine.__new__(tts_mod.TTSEngine)
             engine.audio_queue = asyncio.Queue()
             engine.is_processing = False
@@ -117,9 +105,7 @@ def test_stop_playback_now_from_thread():
     assert not errors, f"stop_playback_now() raised from thread: {errors}"
 
 
-# ---------------------------------------------------------------------------
 # 4. Main startup block initialises pygame before TTS imports
-# ---------------------------------------------------------------------------
 
 def test_main_startup_sets_mixer_flags():
     """
@@ -141,9 +127,7 @@ def test_main_startup_sets_mixer_flags():
     assert tts_mod.PYGAME_AVAILABLE is True
 
 
-# ---------------------------------------------------------------------------
 # 5. Queue clear in stop() doesn't raise on empty queue
-# ---------------------------------------------------------------------------
 
 def test_stop_clears_empty_queue_safely():
     """stop() drains the audio queue; must not raise if queue is already empty."""
@@ -159,7 +143,6 @@ def test_stop_clears_empty_queue_safely():
             engine._wake_word_pause_depth = 0
             engine._preloaded_sounds = {}
 
-            # Put some items then stop
             await engine.audio_queue.put({"type": "speak", "data": b"", "text": "hi"})
             await engine.audio_queue.put({"type": "speak", "data": b"", "text": "bye"})
             engine.stop()
@@ -170,9 +153,7 @@ def test_stop_clears_empty_queue_safely():
         loop.close()
 
 
-# ---------------------------------------------------------------------------
 # 6. comtypes import in audio_session_ducker doesn't raise
-# ---------------------------------------------------------------------------
 
 def test_audio_session_ducker_imports_comtypes():
     """comtypes must be importable inside audio_session_ducker (was missing)."""
@@ -186,9 +167,7 @@ def test_audio_session_ducker_imports_comtypes():
         pytest.skip("pycaw not installed — COM path not testable")
 
 
-# ---------------------------------------------------------------------------
 # 7. duck_for_listening returns a dict (no NameError crash)
-# ---------------------------------------------------------------------------
 
 def test_duck_for_listening_returns_dict():
     """duck_for_listening() must return a dict and never raise NameError."""

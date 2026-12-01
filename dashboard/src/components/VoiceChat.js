@@ -18,7 +18,6 @@ import ActionCard from './ActionCard';
 import ScheduledCommands from './ScheduledCommands';
 import VerificationPrompt from './VerificationPrompt.jsx';
 
-// CSS-in-JS animations
 const pulseKeyframes = {
   '0%, 100%': { opacity: 1, transform: 'scale(1)' },
   '50%': { opacity: 0.7, transform: 'scale(1.05)' }
@@ -53,7 +52,6 @@ const MessageBubble = ({ message, isUser, socket }) => {
   };
 
   const handleActionClick = (item, actionType) => {
-    // Send action item click to backend
     if (socket) {
       socket.emit('action_item_clicked', {
         item: item,
@@ -62,9 +60,7 @@ const MessageBubble = ({ message, isUser, socket }) => {
     }
   };
 
-  // Handle action cards
   if (!isUser && message.message_type === 'action_card' && typeof message.text === 'object') {
-    // Validate action object structure
     const action = message.text;
     if (!action || typeof action !== 'object' || !action.type) {
       // Fallback to regular message if action is malformed
@@ -101,7 +97,6 @@ const MessageBubble = ({ message, isUser, socket }) => {
       );
     }
 
-    // Special handling for scheduled commands
     if (action.type === 'scheduled_commands') {
       console.log("Rendering scheduled commands:", action);
       return (
@@ -160,7 +155,6 @@ const MessageBubble = ({ message, isUser, socket }) => {
                       type: 'text'
                     });
                   } else {
-                    // Handle button clicks
                     handleActionClick({action: actionType}, action.pending_action || 'verification');
                   }
                 }}
@@ -301,7 +295,6 @@ const VoiceChat = ({ socket, messages, isListening, conversationActive, isConnec
     }
   }, [messages]);
 
-  // Handle typing indicator
   useEffect(() => {
     if (isListening || conversationActive) {
       setIsTyping(true);
@@ -312,7 +305,6 @@ const VoiceChat = ({ socket, messages, isListening, conversationActive, isConnec
     }
   }, [isListening, conversationActive]);
 
-  // Listen for voice status updates
   useEffect(() => {
     if (socket) {
       const handleVoiceStatus = (data) => {

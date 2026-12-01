@@ -26,7 +26,6 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-
 from src.core.assistant_helpers import (
     _normalize_intent_text,
     _repair_contextual_media_request,
@@ -79,7 +78,6 @@ class AidenAssistant:
         # Async components (initialized lazily)
         self.llm_client = None
         
-        # State
         self.is_processing = False
         self._speak_tasks = set()
         self._current_request_task = None
@@ -393,7 +391,6 @@ class AidenAssistant:
             except Exception:
                 pass  # Non-critical
             
-            # Process the follow-up message
             await self._process_user_message(user_text)
             
         except asyncio.CancelledError:
@@ -564,7 +561,6 @@ class AidenAssistant:
                 result = response.json()
                 enhanced = result["choices"][0]["message"]["content"].strip()
             
-            # Clean up any quotes or extra formatting
             enhanced = enhanced.strip('"\'')
             
             if enhanced and len(enhanced) > 0:
@@ -971,7 +967,6 @@ class AidenAssistant:
             await self._release_voice_capture()
             logger.info(f"USER: {user_text}")
             
-            # Broadcast user message to dashboard
             try:
                 from src.utils.websocket_broadcast import broadcast_message
                 await broadcast_message("message", {
@@ -983,7 +978,6 @@ class AidenAssistant:
             except Exception:
                 pass  # Non-critical
             
-            # Broadcast processing status
             await broadcast_voice_status("processing", speaking=False, active=True, source=source)
             
             # ── Step 2: AI ───────────────────────────────────────────────
@@ -998,7 +992,6 @@ class AidenAssistant:
         except Exception as e:
             logger.error(f"Error handling voice activation: {e}", exc_info=True)
             await self._say("Sorry, something went wrong.", "apology", source=source)
-            # Broadcast idle status on error
             await broadcast_voice_status("idle", speaking=False, active=False, source=source)
         finally:
             # Wake detection owns the microphone while idle. Do not leave an
@@ -1164,7 +1157,6 @@ class AidenAssistant:
             if source != "web_text":
                 await broadcast_voice_status("processing", speaking=False, active=True, source=source)
             
-            # Process with AI
             options = {"client_message_id": client_message_id} if client_message_id else {}
             if remote:
                 options["remote"] = True
@@ -1263,13 +1255,11 @@ class AidenAssistant:
             Assistant's response text
         """
         try:
-            # Get conversation context
             plan_started_at = time.perf_counter()
             context = await self.context_manager.get_context()
 
             llm = await self._ensure_llm_client()
 
-            # --- Fast path: skip Pass 1 for requests that obviously don't need system context ---
             # This saves a full LLM round trip (~300-800 ms) for the majority of commands.
             if self._no_context_needed(user_text, context):
                 logger.info("⚡ Pass 1 skipped (local classifier: no system context needed)")
@@ -1399,7 +1389,6 @@ class AidenAssistant:
                     "needs_context": [],
                 }
 
-            # Parse AI response
             intent = ai_response.get("intent", "unknown")
             raw_commands = ai_response.get("commands", [])
             action_errors = plan_action_errors(raw_commands)
@@ -1577,18 +1566,13 @@ class AidenAssistant:
             greeting = startup_greeting(self.user_name)
             logger.info(f"GREETING: {greeting}")
             
-            # Play startup sound
             await self.tts.play_sound("startup")
             
-            # Speak greeting
             await self.tts.speak(expressionize(greeting, "greeting"))
             
         except Exception as e:
             logger.error(f"Error greeting user: {e}")
 
-    # ------------------------------------------------------------------
-    # Pass-1 bypass classifier
-    # ------------------------------------------------------------------
 
     def _no_context_needed(self, user_text: str, context: dict) -> bool:
         """
@@ -1612,11 +1596,9 @@ class AidenAssistant:
 
         # Patterns that never need OS process / app lists:
         _SIMPLE_PATTERNS = (
-            # Greetings / chitchat
             r"^(hi|hello|hey|good (morning|afternoon|evening|night))[\s!?.]*$",
             r"^(thank(s| you)|thanks!?)[\s!?.]*$",
             r"^(how are you|what('s| is) up)[\s!?.]*$",
-            # Time / date
             r"\b(what('s| is)?\s+the\s+)?(time|date|day|month|year)\b",
             # Fan / oscillation / UPS — all handled by deterministic heuristics already
             r"\b(fan|oscillat|swing|rotate)\b",
@@ -1626,11 +1608,9 @@ class AidenAssistant:
             r"\b(set (a |an )?(timer|alarm|reminder)|remind me)\b",
             # Volume (system volume, no process lookup)
             r"\b(volume|mute|unmute)\b",
-            # Weather
             r"\b(weather|forecast|temperature outside|rain|snow|humid)\b",
             # Jokes / facts / trivia (pure LLM)
             r"\b(tell me (a )?joke|fun fact|trivia|what is|who is|when (was|did|is|are))\b",
-            # Arithmetic / conversions
             r"\b(calc(ulate)?|how many|convert|what('s| is) \d+)\b",
             # Simple smart home that doesn't need process lists
             r"\b(light(s)?|lamp|dimmer|bulb|switch)\b",
@@ -1644,7 +1624,6 @@ class AidenAssistant:
         return False
 
 
-# Global instance
 _assistant: Optional[AidenAssistant] = None
 
 

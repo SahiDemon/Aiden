@@ -25,7 +25,6 @@ class TimerScheduler:
         self._shutdown = False
         self._command_executor: Optional[Callable[[Dict[str, Any], Optional[str]], Awaitable[Dict[str, Any]]]] = None
         
-        # Action mappings
         self.action_handlers = {
             "shutdown": self.system_controller.shutdown,
             "restart": self.system_controller.restart,
@@ -45,7 +44,6 @@ class TimerScheduler:
         """Start the timer scheduler and restore active timers"""
         logger.info("Starting timer scheduler...")
         
-        # Restore active timers from database
         await self._restore_active_timers()
         
         logger.info(f"Timer scheduler started with {len(self.active_tasks)} active timers")
@@ -55,13 +53,11 @@ class TimerScheduler:
         logger.info("Stopping timer scheduler...")
         self._shutdown = True
         
-        # Cancel all active tasks
         for timer_id, task in self.active_tasks.items():
             if not task.done():
                 task.cancel()
                 logger.info(f"Cancelled timer task: {timer_id}")
         
-        # Wait for tasks to complete
         if self.active_tasks:
             await asyncio.gather(*self.active_tasks.values(), return_exceptions=True)
         
@@ -100,10 +96,8 @@ class TimerScheduler:
             logger.error(f"Invalid duration: {duration_seconds}")
             return None
         
-        # Calculate scheduled time
         scheduled_time = datetime.utcnow() + timedelta(seconds=duration_seconds)
         
-        # Save to database
         db_client = await get_db_client()
         timer = await db_client.create_timer(
             action=action,
@@ -118,10 +112,8 @@ class TimerScheduler:
             logger.error("Failed to create timer in database")
             return None
         
-        # Schedule the task
         await self._schedule_timer_task(timer)
         
-        # Broadcast update
         await self._broadcast_timer_update()
         await self._broadcast_timer_event(
             timer,
@@ -134,14 +126,12 @@ class TimerScheduler:
     
     async def cancel_timer(self, timer_id: str) -> bool:
         """Cancel a timer by ID"""
-        # Cancel the task
         if timer_id in self.active_tasks:
             task = self.active_tasks[timer_id]
             if not task.done():
                 task.cancel()
             del self.active_tasks[timer_id]
         
-        # Update database
         db_client = await get_db_client()
         success = await db_client.cancel_timer(timer_id)
         
@@ -276,7 +266,6 @@ class TimerScheduler:
                     await db_client.complete_timer(str(timer.id), "Expired during downtime")
                     continue
                 
-                # Schedule the timer
                 await self._schedule_timer_task(timer)
             
             logger.info(f"Restored {len(self.active_tasks)} active timers")
@@ -290,14 +279,12 @@ class TimerScheduler:
             logger.warning(f"Timer {timer.id} already scheduled")
             return
         
-        # Create and start the task
         task = asyncio.create_task(self._execute_timer(timer))
         self.active_tasks[str(timer.id)] = task
     
     async def _execute_timer(self, timer: ScheduledTimer):
         """Execute a timer task"""
         try:
-            # Calculate remaining time
             remaining = timer.remaining_seconds
             
             if remaining <= 0:
@@ -306,7 +293,6 @@ class TimerScheduler:
             
             logger.info(f"Timer {timer.id} will execute {timer.action} in {remaining}s")
             
-            # Wait for the scheduled time
             await asyncio.sleep(remaining)
             
             # Check if cancelled during sleep
@@ -330,12 +316,10 @@ class TimerScheduler:
             logger.error(error_msg)
             await self._complete_timer(timer, error_msg)
         finally:
-            # Clean up task
             timer_id = str(timer.id)
             if timer_id in self.active_tasks:
                 del self.active_tasks[timer_id]
             
-            # Broadcast update
             await self._broadcast_timer_update()
     
     async def _complete_timer(self, timer: ScheduledTimer, error_message: Optional[str] = None):
@@ -404,7 +388,6 @@ class TimerScheduler:
             logger.error(f"Error broadcasting timer update: {e}")
 
 
-# Global instance
 _timer_scheduler: Optional[TimerScheduler] = None
 
 

@@ -118,7 +118,6 @@ class SystemController:
     async def empty_recycle_bin(self) -> bool:
         """Empty the Windows Recycle Bin"""
         try:
-            # Use PowerShell to empty recycle bin
             # Note: Clear-RecycleBin returns exit code 0 even when recycle bin is already empty
             command = 'powershell -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"'
             logger.info("Emptying recycle bin...")
@@ -473,7 +472,6 @@ class SystemController:
                             selected_device = s
                             break
                             
-                # Fallback to first
                 if not selected_device:
                     selected_device = speakers[0]
 
@@ -612,7 +610,6 @@ class SystemController:
         return True, payload
 
 
-# Global instance
 _system_controller: Optional[SystemController] = None
 
 

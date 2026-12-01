@@ -3,9 +3,7 @@ import urllib.parse
 import httpx
 import webbrowser
 
-# ------------------------------------------------------------------------------
 # CONFIGURATION - PASTE YOUR CREDENTIALS HERE OR INPUT WHEN PROMPTED
-# ------------------------------------------------------------------------------
 CLIENT_ID = ""      # Paste your Client ID here if you want
 CLIENT_SECRET = ""  # Paste your Client Secret here if you want
 REDIRECT_URI = "http://127.0.0.1:8888/callback"

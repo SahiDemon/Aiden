@@ -128,7 +128,6 @@ export const useWebSocket = (url = getWsUrl()) => {
   const shouldReconnectRef = useRef(true)
   const urlRef = useRef(url)
   
-  // Update URL ref if it changes
   useEffect(() => {
     urlRef.current = url
   }, [url])
@@ -144,12 +143,10 @@ export const useWebSocket = (url = getWsUrl()) => {
       return
     }
     
-    // Skip if already connected
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       return
     }
     
-    // Close existing connection if any
     if (wsRef.current) {
       try {
         wsRef.current.onclose = null // Prevent reconnect on manual close
@@ -180,7 +177,6 @@ export const useWebSocket = (url = getWsUrl()) => {
           return
         }
         
-        // Exponential backoff reconnection
         const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), 30000)
         reconnectAttemptsRef.current += 1
         
@@ -237,7 +233,6 @@ export const useWebSocket = (url = getWsUrl()) => {
               break
             
             case 'voice_activate':
-              // Voice activation triggered from dashboard
               setVoiceActivity(prev => ({ ...prev, status: 'listening' }))
               break
             
@@ -260,7 +255,6 @@ export const useWebSocket = (url = getWsUrl()) => {
 
               
             case 'pong':
-              // Heartbeat response
               break
             
             case 'ping':
@@ -286,7 +280,6 @@ export const useWebSocket = (url = getWsUrl()) => {
     shouldReconnectRef.current = true
     connect()
 
-    // Heartbeat
     const heartbeat = setInterval(() => {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'ping' }))

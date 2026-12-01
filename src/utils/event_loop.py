@@ -30,6 +30,5 @@ def ensure_selector_event_loop():
                 return False
             return True
         except RuntimeError:
-            # No running loop
             return True
     return True

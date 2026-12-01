@@ -24,7 +24,6 @@ import {
 import { motion } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 
-// Custom Fan Icon Component
 const FanIcon = ({ color = '#4c82f7', size = 28, className = '' }) => (
   <svg 
     width={size} 
@@ -59,7 +58,6 @@ const FanControl = ({ socket, isConnected }) => {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [testResults, setTestResults] = useState({});
 
-  // Fetch ESP32 status
   useEffect(() => {
     fetchFanStatus();
     fetchFanState();
@@ -214,7 +212,6 @@ const FanControl = ({ socket, isConnected }) => {
           }
         });
         
-        // Refresh fan state after successful action
         setTimeout(() => {
           fetchFanState();
         }, 1000); // Wait 1 second for ESP32 to update

@@ -140,7 +140,6 @@ class GeminiClient:
             logger.warning("Only one API key available, cannot rotate")
             return False
         
-        # Move to next key
         self.current_key_index = (self.current_key_index + 1) % len(self.api_keys)
         self._configure_client()
         self.key_rotated = True
@@ -187,7 +186,6 @@ class GeminiClient:
         
         for attempt in range(max_retries):
             try:
-                # Extract system prompt and user messages
                 system_prompts = []
                 conversation = []
                 
@@ -199,7 +197,6 @@ class GeminiClient:
                     elif msg["role"] == "assistant":
                         conversation.append({"role": "model", "parts": [msg["content"]]})
                 
-                # Get the last user message
                 if not conversation:
                     logger.error("No user messages found in conversation")
                     return None
@@ -211,10 +208,8 @@ class GeminiClient:
                 # Generate response - use appropriate model based on format
                 model = self.model_json if use_json_format else self.model_text
                 
-                # Combine all system prompts
                 full_system_prompt = "\n\n".join(system_prompts)
                 
-                # Build history string
                 history_text = ""
                 if len(conversation) > 1:
                     history_text = "Conversation History:\n"
@@ -244,7 +239,6 @@ class GeminiClient:
                         "update_context": False
                     }
                 else:
-                    # Parse JSON response
                     result = self._parse_json_response(response.text)
                 
                 if result and (rotated_this_request or self.current_key_index != self.initial_key_index):
@@ -263,7 +257,6 @@ class GeminiClient:
                 if self._is_rate_limit_error(e):
                     logger.warning(f"Rate limit error detected (attempt {attempt + 1}/{max_retries}): {e}")
                     
-                    # Try to rotate to next key
                     if self._rotate_api_key():
                         rotated_this_request = True
                         logger.info(f"Retrying with new API key (key {self.current_key_index + 1})")
@@ -358,7 +351,6 @@ class GeminiClient:
         }
 
 
-# Global instance
 _gemini_client: Optional[GeminiClient] = None
 
 

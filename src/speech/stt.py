@@ -65,10 +65,6 @@ _WHISPER_HALLUCINATIONS: tuple[str, ...] = (
 )
 
 
-# ---------------------------------------------------------------------------
-# Silero VAD wrapper
-# ---------------------------------------------------------------------------
-
 class _SileroVAD:
     """
     Silero's CPU ONNX model, loaded through its official torch.hub wrapper.
@@ -126,10 +122,6 @@ class _SileroVAD:
         return confidence >= self.threshold
 
 
-# ---------------------------------------------------------------------------
-# STT Engine
-# ---------------------------------------------------------------------------
-
 class STTEngine:
     """
     Speech-to-Text engine with Silero VAD (falls back to WebRTC VAD).
@@ -148,7 +140,6 @@ class STTEngine:
         self._idle_warmup_stop = threading.Event()
         self._idle_warmup_thread: Optional[threading.Thread] = None
 
-        # Configure from settings
         self.language = self.settings.speech.stt_language
         self.timeout = self.settings.speech.stt_timeout
         self.pause_threshold = self.settings.speech.stt_pause_threshold
@@ -160,7 +151,6 @@ class STTEngine:
         # Audio parameters — 16 kHz mono 16-bit PCM
         self.sample_rate = 16000
 
-        # --- VAD selection ---
         self._silero: Optional[_SileroVAD] = None
         use_silero = getattr(self.settings.speech, "stt_use_silero_vad", True)
         silero_threshold = getattr(self.settings.speech, "stt_silero_threshold", 0.5)
@@ -200,7 +190,6 @@ class STTEngine:
         self._ring_buffer_size = int(500 / self.frame_duration_ms)          # ~15–16 frames
         self._trailing_window_frames = max(3, int(240 / self.frame_duration_ms))
 
-        # Safety cap on recording length
         self.max_speech_duration = 30.0  # seconds
 
         # Speech-start threshold: fraction of ring buffer that must be speech.
@@ -225,7 +214,6 @@ class STTEngine:
             f"non_speaking={self.non_speaking_duration}s, "
             f"pre_buffer=500ms"
         )
-        # Initialize persistent microphone to eliminate startup latency
         self._persistent_mic = None
         self._init_persistent_mic()
         self._last_activation_refresh = time.monotonic()
@@ -380,9 +368,6 @@ class STTEngine:
             "silence", "applause", "laughter", "background noise",
         }
 
-    # ------------------------------------------------------------------
-    # Public async interface
-    # ------------------------------------------------------------------
 
     async def transcribe(
         self,
@@ -622,9 +607,7 @@ class STTEngine:
             logger.error("STT: Buffered command transcription failed: %s", exc)
             return False, None, f"Speech service error: {exc}"
 
-    # ------------------------------------------------------------------
     # VAD listening (blocking — runs inside thread pool)
-    # ------------------------------------------------------------------
 
     def _classify_frame(
         self, frame: bytes, webrtc_vad: webrtcvad.Vad, *, starting: bool = True,
@@ -733,7 +716,6 @@ class STTEngine:
                 )
                 raise sr.WaitTimeoutError("listening timed out while waiting for speech to start")
 
-            # Read one frame from the microphone
             during_cue = bool(pending_frames)
             cue_echo_window = during_cue or cue_tail_frames > 0
             if not during_cue and cue_tail_frames > 0:
@@ -772,7 +754,6 @@ class STTEngine:
                 vad_speech_frames += 1
 
             if not speech_started:
-                # ---- WAITING FOR SPEECH ----
                 ring_buffer.append((frame, is_speech, confirmed_speech))
 
                 speech_frames = sum(1 for _, s, _ in ring_buffer if s)
@@ -796,7 +777,6 @@ class STTEngine:
                             self._live_preview.feed(buffered_frame)
                     ring_buffer.clear()
             else:
-                # ---- RECORDING SPEECH ----
                 audio_chunks.append(frame)
                 if getattr(self, "_live_preview", None):
                     self._live_preview.feed(frame)
@@ -844,7 +824,6 @@ class STTEngine:
                     logger.warning(f"STT VAD: Max recording duration reached ({self.max_speech_duration}s)")
                     break
 
-        # --- Minimum speech duration gate ---
         if speech_duration < self.min_speech_duration:
             logger.info(
                 f"STT VAD: Recording too short ({speech_duration:.2f}s < {self.min_speech_duration}s) "
@@ -1036,10 +1015,6 @@ class STTEngine:
             return 0
 
 
-    # ------------------------------------------------------------------
-    # Control
-    # ------------------------------------------------------------------
-
     def request_stop(self):
         """Request an active microphone listen to stop as soon as possible."""
         self._stop_requested.set()
@@ -1078,7 +1053,6 @@ class STTEngine:
         self.close()
 
 
-# Global instance
 _stt_engine: Optional[STTEngine] = None
 
 

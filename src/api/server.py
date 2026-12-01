@@ -35,7 +35,6 @@ from src.core.runtime_refresh import refresh_runtime_components
 
 logger = get_logger(__name__)
 
-# Global voice activation callback
 _voice_activation_callback: Optional[Callable] = None
 
 def set_voice_activation_callback(callback: Callable):
@@ -43,7 +42,6 @@ def set_voice_activation_callback(callback: Callable):
     global _voice_activation_callback
     _voice_activation_callback = callback
 
-# Pydantic models for requests/responses
 class MessageRequest(BaseModel):
     message: str
     input_type: str = "text"
@@ -76,7 +74,6 @@ class TimerCancelRequest(BaseModel):
     action: Optional[str] = None
     user_id: str = "default"
 
-# WebSocket connection manager
 class ConnectionManager:
     def __init__(self):
         self.active_connections: Dict[str, WebSocket] = {}
@@ -154,7 +151,6 @@ class ConnectionManager:
             try:
                 await connection.send_json(message)
             except Exception:
-                # Find the client_id for the failed connection
                 for cid, ws in self.active_connections.items():
                     if ws is connection:
                         disconnected_clients.append(cid)
@@ -178,13 +174,11 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
-# Lifespan context manager for startup/shutdown
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Handle startup and shutdown events"""
     logger.info("Starting Aiden API server...")
     
-    # Initialize services
     try:
         logger.info("Initializing Neon DB client...")
         await get_db_client()
@@ -208,13 +202,11 @@ async def lifespan(app: FastAPI):
         logger.info("Initializing ESP32 client...")
         esp32_client = await get_esp32_client()
         
-        # Connect ESP32 to command executor
         from src.execution.command_executor import get_command_executor
         executor = get_command_executor()
         executor.set_esp32_client(esp32_client)
         logger.info("ESP32 client connected to command executor")
         
-        # Start the WebSocket cleanup task
         manager.start_cleanup_task()
         
         logger.info("All services initialized successfully")
@@ -225,7 +217,6 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # Cleanup on shutdown
     logger.info("Shutting down Aiden API server...")
     try:
         await shutdown_live()
@@ -239,7 +230,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error closing services: {e}")
 
-# Create FastAPI app
 app = FastAPI(
     title="Aiden AI Assistant API",
     description="API for Aiden voice assistant with context-aware conversations",
@@ -282,14 +272,12 @@ app.include_router(speech_options_router)
 from src.api.passkey_routes import router as passkey_router
 app.include_router(passkey_router)
 
-# ===== REST API Endpoints =====
 
 @app.get("/api/v1/health")
 async def health_check():
     """Comprehensive health check endpoint"""
     settings = get_settings()
     
-    # Check service health
     services_health = {
         "database": False,
         "redis": False,
@@ -321,7 +309,6 @@ async def health_check():
     except Exception:
         pass
     
-    # Determine overall status
     all_healthy = all(services_health.values())
     status = "healthy" if all_healthy else "degraded"
     
@@ -503,11 +490,9 @@ async def get_system_status():
         cpu_percent = psutil.cpu_percent(interval=None)
         memory = psutil.virtual_memory()
         
-        # Redis stats
         redis = await get_redis_client()
         cache_stats = await redis.get_stats()
         
-        # Database stats
         await get_db_client()
         # Get conversation count (simplified)
         
@@ -669,7 +654,6 @@ async def get_command_history(limit: int = 100):
         logger.error(f"Error getting command history: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-# ===== NEW Dashboard API Endpoints =====
 
 @app.get("/api/v1/settings")
 async def get_settings_endpoint():
@@ -780,7 +764,6 @@ async def delete_conversation(conversation_id: str):
 async def activate_voice():
     """Manually trigger voice activation"""
     try:
-        # Broadcast to WebSocket clients first
         await manager.broadcast({
             "type": "voice_activate",
             "timestamp": datetime.now().isoformat()
@@ -811,7 +794,6 @@ async def get_dashboard_stats():
     try:
         db = await get_db_client()
         
-        # Get fast SQL counts
         total_conversations = await db.count_conversations()
         total_commands = await db.count_commands()
         
@@ -839,7 +821,6 @@ async def get_esp32_devices():
                 "devices": []
             }
         
-        # For now, return single device
         # In future, this could support multiple devices
         return {
             "success": True,
@@ -854,7 +835,6 @@ async def get_esp32_devices():
         logger.error(f"Error getting ESP32 devices: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-# ===== Timer Endpoints =====
 
 @app.post("/api/v1/timers")
 async def create_timer(request: TimerCreateRequest):
@@ -865,7 +845,6 @@ async def create_timer(request: TimerCreateRequest):
         
         timer_scheduler = await get_timer_scheduler()
         
-        # Validate action
         valid_actions = ["shutdown", "restart", "sleep", "hibernate", "lock"]
         if request.action not in valid_actions:
             raise HTTPException(
@@ -951,14 +930,12 @@ async def cancel_timers(request: TimerCancelRequest):
         timer_scheduler = await get_timer_scheduler()
         
         if request.timer_id:
-            # Cancel specific timer
             success = await timer_scheduler.cancel_timer(request.timer_id)
             return {
                 "success": success,
                 "message": "Timer cancelled" if success else "Timer not found"
             }
         elif request.action:
-            # Cancel all timers for action
             count = await timer_scheduler.cancel_timers_by_action(request.action, request.user_id)
             return {
                 "success": True,
@@ -974,7 +951,6 @@ async def cancel_timers(request: TimerCancelRequest):
         logger.error(f"Error cancelling timers: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-# ===== WebSocket Endpoint =====
 
 @app.websocket("/api/v1/ws")
 async def websocket_endpoint(websocket: WebSocket):
@@ -987,7 +963,6 @@ async def websocket_endpoint(websocket: WebSocket):
     last_preview = 0.0
     
     try:
-        # Send initial connection message
         await manager.send_to_client(client_id, {
             "type": "connected",
             "message": "Connected to Aiden API",
@@ -999,7 +974,6 @@ async def websocket_endpoint(websocket: WebSocket):
             try:
                 data = await websocket.receive_json()
                 
-                # Handle different message types from client
                 message_type = data.get("type")
                 
                 match message_type:
@@ -1067,7 +1041,6 @@ async def websocket_endpoint(websocket: WebSocket):
         await manager.disconnect(client_id)
         logger.info(f"WebSocket client {client_id} cleanup complete.")
 
-# ===== Static Files (Dashboard) =====
 
 # Serve React dashboard (if built)
 try:
@@ -1122,9 +1095,7 @@ async def broadcast_update(update_type: str, data: Dict[str, Any]):
     logger.debug(f"Broadcast data: {data}")
     await manager.broadcast(message)
 
-# ===== Server Lifecycle Functions =====
 
-# Global server instance and configuration
 _server = None
 _server_config = None
 
@@ -1135,7 +1106,6 @@ async def start_api_server():
     
     settings = get_settings()
     
-    # Check for SSL certificates for HTTPS support
     import os
     ssl_keyfile = "key.pem" if os.path.exists("key.pem") else None
     ssl_certfile = "cert.pem" if os.path.exists("cert.pem") else None
@@ -1156,7 +1126,6 @@ async def start_api_server():
     
     logger.info(f"API server starting on {settings.api.host}:{settings.api.port}")
     
-    # Give server time to start
     await asyncio.sleep(2)
 
 async def stop_api_server():

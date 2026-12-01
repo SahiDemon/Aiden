@@ -141,8 +141,6 @@ async def test_assistant_passes_safe_only_plans_straight_through(monkeypatch):
     assert safe == [LAUNCH, VOLUME] and reply is None
 
 
-# ---- approve / cancel endpoint (through the real app and middleware) ------------
-
 async def _decide(monkeypatch, store, confirmation_id, approved, executor, client=("127.0.0.1", 1), headers=None, credential=None):
     import src.api.server as server
     import src.core.assistant as assistant_module

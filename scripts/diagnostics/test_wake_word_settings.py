@@ -5,7 +5,6 @@ Tests different sensitivity/threshold settings to find optimal values
 import os
 import sys
 
-# Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
@@ -166,16 +165,12 @@ def main():
     print("to reduce false positives while maintaining good detection accuracy.")
     print("=" * 80)
     
-    # Show current settings
     print_current_settings()
     
-    # Show recommendations
     print_recommendations()
     
-    # Show troubleshooting
     print_troubleshooting()
     
-    # Show testing guide
     print_testing_guide()
     
     print("\nNext Steps:")

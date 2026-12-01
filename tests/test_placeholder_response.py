@@ -11,7 +11,6 @@ def test_is_unhelpful_question_response_detects_meta_refusals():
 
 
 def test_is_unhelpful_question_response_ignores_valid_answers_and_commands():
-    # Valid text answer
     assert AidenAssistant._is_unhelpful_question_response({"response": "Fred Johnson is a former Martian marine and OPA leader.", "commands": []}) is False
     
     # Response with commands present (even if response text is short)

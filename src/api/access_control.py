@@ -94,7 +94,6 @@ class AccessPolicy:
     def cf_access_configured(self) -> bool:
         return bool(self.cf_team_domain and self.cf_aud)
 
-    # ---- helpers -------------------------------------------------------
     @staticmethod
     def _headers(scope: Dict[str, Any]) -> Dict[bytes, bytes]:
         return {k.lower(): v for k, v in scope.get("headers", [])}
@@ -141,7 +140,6 @@ class AccessPolicy:
             logger.warning("Cloudflare Access JWT rejected: %s", exc)
             return False
 
-    # ---- decision ------------------------------------------------------
     def check(self, scope: Dict[str, Any]) -> Tuple[bool, str]:
         """Return (allowed, reason)."""
         headers = self._headers(scope)

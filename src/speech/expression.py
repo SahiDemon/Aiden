@@ -144,10 +144,6 @@ def has_expression(text: Optional[str]) -> bool:
     return bool(_LEADING_STYLE_RE.match(text) or _find_tags(text))
 
 
-# --------------------------------------------------------------------------
-# Tone
-# --------------------------------------------------------------------------
-
 _IMPERATIVE_RE = re.compile(
     r"\b(say|says|speak|read|voice|pronounce|narrate|recite|please|sound like|in a|in an|talk|talking|"
     r"tell|be|use|sound|act|acting|whisper|shout|make|pretend|imitate|do|give|sing|try|"
@@ -226,9 +222,7 @@ def api_text(style: str, body: str, enabled: bool = True) -> str:
     return f"[{style}] {body}".strip()
 
 
-# --------------------------------------------------------------------------
 # Mood pools (taste: understated by default, big tags only when they fit)
-# --------------------------------------------------------------------------
 
 _STYLES: Dict[str, Tuple[str, ...]] = {
     "greeting": ("calm, warm, quietly confident", "bright, crisp and confident", "warm, calm, gently amused"),
@@ -430,10 +424,6 @@ def expressionize(text: str, mood: str = "neutral", *, tone: Optional[str] = Non
     """Add a style prefix and one fitting tag to each sentence of code-made text."""
     return ensure_expression(text, tone, mood, rng=rng)
 
-
-# --------------------------------------------------------------------------
-# Startup greeting
-# --------------------------------------------------------------------------
 
 _GREETINGS: Dict[str, Tuple[str, ...]] = {
     "morning": (

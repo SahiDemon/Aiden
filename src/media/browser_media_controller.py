@@ -709,7 +709,6 @@ class BrowserMediaController:
             logger.error(f"Failed to open browser URL {url}: {exc}")
 
 
-# Global instance -------------------------------------------------------------
 _browser_media_controller: Optional[BrowserMediaController] = None
 
 

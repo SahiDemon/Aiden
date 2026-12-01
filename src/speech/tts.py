@@ -85,7 +85,6 @@ class TTSEngine:
         self._word_timings = OrderedDict()
         self._speech_generation = 0
         
-        # Google TTS specific settings
         self.google_voice = self.settings.speech.google_tts_voice
         self.google_pitch = self.settings.speech.google_tts_pitch
         self.google_speaking_rate = self.settings.speech.google_tts_speaking_rate
@@ -110,7 +109,6 @@ class TTSEngine:
         self.is_processing = False
         self._wake_word_pause_depth = 0
         
-        # Start queue processor
         asyncio.create_task(self._process_queue())
         
         if self.provider == "gemini" and not gemini_tts.collect_api_keys(self.settings.gemini):
@@ -252,7 +250,6 @@ class TTSEngine:
                         playback = register_playback(text or "", words, source)
                         self._active_playback = playback
 
-                        # Broadcast speaking status
                         from src.utils.websocket_broadcast import broadcast_voice_status, broadcast_message
                         await broadcast_voice_status(
                             "processing" if source == "web" else "speaking",
@@ -273,7 +270,6 @@ class TTSEngine:
 
                         wake_word_paused = self._pause_wake_word_detection()
                         try:
-                            # Play
                             source = task.get("source", "local")
                             if stream is not None:
                                 await self._play_gemini_stream(stream, task, source)
@@ -284,7 +280,6 @@ class TTSEngine:
                         finally:
                             self._resume_wake_word_detection(wake_word_paused)
                         
-                        # Broadcast idle status
                         await broadcast_voice_status("idle", speaking=False, source=source)
                         
                     elif task_type == "sound":
@@ -340,7 +335,6 @@ class TTSEngine:
             # await broadcast_voice_status("speaking", speaking=True)
             # await broadcast_message("assistant_speaking", {"text": text})
             
-            # Try cache with proper error handling
             cached_audio = await self._get_cached_audio(text)
             if generation != getattr(self, "_speech_generation", 0):
                 return
@@ -349,7 +343,6 @@ class TTSEngine:
             
             if cached_audio:
                 logger.debug("TTS: Using cached audio")
-                # Queue for playback
                 await self.audio_queue.put({
                     "type": "speak",
                     "data": cached_audio,
@@ -359,12 +352,10 @@ class TTSEngine:
                 })
             else:
                 logger.debug("TTS: Generating new audio")
-                # Try online generation first, fallback to offline
                 audio_data = None
                 cache_generated_audio = True
                 generation_started_at = time.perf_counter()
                 try:
-                    # Use appropriate provider
                     if self.provider == "google":
                         audio_data = await self._generate_google_speech(text)
                     elif self.provider == "edge":
@@ -411,13 +402,9 @@ class TTSEngine:
         except Exception as e:
             logger.error(f"TTS error: {e}")
             print(f"[TTS ERROR]: {text}")
-            # Broadcast idle on error
             from src.utils.websocket_broadcast import broadcast_voice_status
             await broadcast_voice_status("idle", speaking=False, source=source)
     
-    # ------------------------------------------------------------------
-    # Gemini TTS
-    # ------------------------------------------------------------------
 
     def _get_gemini_client(self) -> "gemini_tts.GeminiTTSClient":
         client = getattr(self, "_gemini_client", None)
@@ -743,10 +730,8 @@ class TTSEngine:
     async def _generate_speech(self, text: str) -> bytes:
         """Generate speech audio using edge-tts"""
         try:
-            # Calculate rate parameter
             rate_value = self._edge_rate()
             
-            # Generate audio
             communicate = edge_tts.Communicate(
                 text=text,
                 voice=self.voice_id,
@@ -754,7 +739,6 @@ class TTSEngine:
                 boundary="WordBoundary",
             )
             
-            # Save to temporary file
             audio_data = bytearray()
             words = []
             async for chunk in communicate.stream():
@@ -772,7 +756,6 @@ class TTSEngine:
             return audio_data
             
         except Exception as e:
-            # Provide more specific error messages
             error_msg = str(e)
             if "getaddrinfo failed" in error_msg or "Cannot connect" in error_msg:
                 logger.error(f"Edge TTS network error (check internet connection): {e}")
@@ -790,16 +773,13 @@ class TTSEngine:
             if not self.google_client:
                 raise ValueError("Google TTS client not initialized")
             
-            # Set up the synthesis request
             synthesis_input = texttospeech.SynthesisInput(text=text)
             
-            # Build the voice parameters
             voice = texttospeech.VoiceSelectionParams(
                 name=self.google_voice,
                 language_code=self.google_voice[:5]  # Extract language code (e.g., en-US)
             )
             
-            # Configure audio format
             audio_config = texttospeech.AudioConfig(
                 audio_encoding=texttospeech.AudioEncoding.MP3,
                 speaking_rate=self.google_speaking_rate,
@@ -869,12 +849,10 @@ class TTSEngine:
             if result.stderr:
                 logger.debug(f"Offline TTS stderr: {result.stderr.decode()}")
             
-            # Read the generated file
             if os.path.exists(output_file):
                 with open(output_file, "rb") as f:
                     audio_data = f.read()
                 
-                # Cleanup
                 try:
                     os.remove(output_file)
                 except:
@@ -898,14 +876,11 @@ class TTSEngine:
             from src.api.server import broadcast_update
             import base64
             
-            # Encode audio to base64
             audio_b64 = base64.b64encode(audio_data).decode('utf-8')
             
-            # Detect format
             is_wav = audio_data[:4] == b'RIFF'
             mime_type = "audio/wav" if is_wav else "audio/mpeg"
             
-            # Create data URI
             data_uri = f"data:{mime_type};base64,{audio_b64}"
             
             await broadcast_update("tts_audio", {
@@ -930,12 +905,10 @@ class TTSEngine:
         temp_file = None
         loaded = False
         try:
-            # Save to temporary file
             import uuid
             
             # Detect file format by checking header bytes
             # MP3 files start with 'ID3' or 0xFF 0xFB (MPEG sync)
-            # WAV files start with 'RIFF'
             is_wav = audio_data[:4] == b'RIFF'
             extension = '.wav' if is_wav else '.mp3'
             
@@ -944,7 +917,6 @@ class TTSEngine:
             with open(temp_file, 'wb') as f:
                 f.write(audio_data)
             
-            # Play using pygame
             from src.utils.audio_lock import AUDIO_DEVICE_LOCK
             with AUDIO_DEVICE_LOCK:
                 if playback_generation != getattr(self, "_speech_generation", 0):
@@ -957,7 +929,6 @@ class TTSEngine:
                 logger.info("[TIMING] TTS first local playback: %.0f ms | provider=%s",
                             (time.perf_counter() - requested_at) * 1000, self.provider)
             
-            # Wait for playback to finish
             from src.utils.websocket_broadcast import broadcast_message
             while pygame.mixer.music.get_busy():
                 await broadcast_message("tts_progress", {
@@ -985,13 +956,11 @@ class TTSEngine:
     async def play_sound(self, sound_name: str):
         """Play a sound effect"""
         try:
-            # Try both .mp3 and .MP3 extensions
             sound_path = resource_path("sounds", f"{sound_name}.mp3")
             if not sound_path.exists():
                 sound_path = resource_path("sounds", f"{sound_name}.MP3")
             
             if sound_path.exists():
-                # Queue the sound
                 await self.audio_queue.put({
                     "type": "sound",
                     "path": str(sound_path)
@@ -1011,7 +980,6 @@ class TTSEngine:
             # Small guard: give any concurrent stop() a moment to settle
             await asyncio.sleep(0.02)
 
-            # Use pre-loaded sound for zero-latency playback
             preloaded = self._preloaded_sounds.get(sound_name.lower())
             if preloaded:
                 logger.debug(f"TTS: Playing pre-loaded sound: {sound_name}")
@@ -1138,7 +1106,6 @@ class TTSEngine:
             if self.audio_queue.empty() and not self.is_processing:
                 return True
             
-            # Check timeout
             if loop.time() - start > timeout:
                 logger.warning(f"TTS wait timed out after {timeout}s")
                 return False
@@ -1146,7 +1113,6 @@ class TTSEngine:
             await asyncio.sleep(0.1)
 
 
-# Global instance
 _tts_engine: Optional[TTSEngine] = None
 
 

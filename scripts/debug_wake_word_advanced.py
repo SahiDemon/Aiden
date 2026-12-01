@@ -14,7 +14,6 @@ import pyaudio
 import vosk
 import wave
 
-# Add project root to path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, project_root)
 
@@ -34,7 +33,6 @@ class AdvancedWakeWordDebugger:
         self.settings = get_settings()
         self.wake_word = self.settings.app.wake_word.lower()
         
-        # Vosk model for continuous transcription
         self.model_path = self.settings.speech.vosk_model_path or "vosk_models/vosk-model-small-en-us-0.15"
         self.vosk_model = None
         self.vosk_recognizer = None
@@ -43,19 +41,16 @@ class AdvancedWakeWordDebugger:
         self.porcupine = None
         self.use_porcupine = self.settings.speech.use_porcupine and self.settings.speech.porcupine_access_key
         
-        # Audio
         self.audio = None
         self.stream = None
         self.sample_rate = 16000
         self.frame_length = 512  # For Porcupine
         
-        # Logging
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         self.log_file = f"logs/wake_word_debug_{timestamp}.txt"
         self.audio_log_dir = f"logs/wake_word_audio_{timestamp}"
         os.makedirs(self.audio_log_dir, exist_ok=True)
         
-        # Detection tracking
         self.vosk_detections = 0
         self.porcupine_detections = 0
         self.false_positives = 0
@@ -74,7 +69,6 @@ class AdvancedWakeWordDebugger:
         logger.info(f"Porcupine: {'ENABLED' if self.use_porcupine else 'DISABLED'}")
         logger.info(f"Log file: {self.log_file}")
         
-        # Create log file
         with open(self.log_file, 'w', encoding='utf-8') as f:
             f.write("=" * 80 + "\n")
             f.write("ADVANCED WAKE WORD DEBUG LOG\n")
@@ -134,7 +128,6 @@ class AdvancedWakeWordDebugger:
             error_msg = str(e)
             logger.error(f"Failed to load Porcupine: {error_msg}")
             
-            # Check for version mismatch
             if "different version" in error_msg or "4.0.0" in error_msg or "3.0.0" in error_msg:
                 logger.error("=" * 80)
                 logger.error("PORCUPINE VERSION MISMATCH DETECTED!")
@@ -161,11 +154,9 @@ class AdvancedWakeWordDebugger:
             log_msg += f"  {extra}\n"
         log_msg += "\n"
         
-        # Write to file
         with open(self.log_file, 'a', encoding='utf-8') as f:
             f.write(log_msg)
         
-        # Print to console
         print(f"\n[{timestamp}] [{source}] {event_type}")
         print(f"  Text: '{text}'")
         print(f"  Energy: {energy:.2f}")
@@ -177,10 +168,8 @@ class AdvancedWakeWordDebugger:
         try:
             filepath = os.path.join(self.audio_log_dir, filename)
             
-            # Combine audio chunks
             audio_bytes = b''.join(self.audio_buffer)
             
-            # Save as WAV
             with wave.open(filepath, 'wb') as wf:
                 wf.setnchannels(1)
                 wf.setsampwidth(2)  # 16-bit
@@ -217,18 +206,15 @@ class AdvancedWakeWordDebugger:
         text = text.lower().strip()
         wake = self.wake_word.lower()
         
-        # Exact match
         if wake in text:
             return True
         
-        # Variations
         if wake == "aiden":
             variations = ["aidan", "ayden", "aden", "hey aiden", "ok aiden", "aid in", "aiding", "hayden"]
             for v in variations:
                 if v in text:
                     return True
         
-        # Fuzzy match
         if len(wake) >= 4:
             from difflib import SequenceMatcher
             for word in text.split():
@@ -241,14 +227,11 @@ class AdvancedWakeWordDebugger:
     
     def _mark_detection(self, source: str, text: str, energy: float):
         """Handle a wake word detection"""
-        # Play detection sound
         self._play_detection_sound()
         
-        # Save audio clip
         clip_name = f"{source.lower()}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.wav"
         audio_path = self._save_audio_clip(clip_name)
         
-        # Log
         self._log_event(
             source, 
             "*** WAKE WORD DETECTED ***", 
@@ -257,13 +240,11 @@ class AdvancedWakeWordDebugger:
             f"Audio: {clip_name}"
         )
         
-        # Update counters
         if source == "PORCUPINE":
             self.porcupine_detections += 1
         else:
             self.vosk_detections += 1
         
-        # Ask user
         print(f"\n{'='*80}")
         print(f">>> WAKE WORD DETECTED by {source}")
         print(f">>> Audio saved: {audio_path}")
@@ -283,7 +264,6 @@ class AdvancedWakeWordDebugger:
                     if char.lower() == b'f':
                         print("f") # Echo
                         is_false_positive = True
-                        # Consume any rapid extra keys
                         while msvcrt.kbhit(): msvcrt.getch()
                         break
                     else:
@@ -321,11 +301,9 @@ class AdvancedWakeWordDebugger:
     async def run(self):
         """Main debug loop"""
         try:
-            # Load models
             self._load_vosk()
             self._load_porcupine()
             
-            # Initialize audio
             self.audio = pyaudio.PyAudio()
             self.stream = self.audio.open(
                 format=pyaudio.paInt16,
@@ -347,19 +325,15 @@ class AdvancedWakeWordDebugger:
             print("Press Ctrl+C to stop")
             print("=" * 80 + "\n")
             
-            # Main loop
             while True:
                 try:
-                    # Read audio frame
                     audio_frame = self.stream.read(self.frame_length, exception_on_overflow=False)
                     
-                    # Add to buffer
                     self.audio_buffer.append(audio_frame)
                     max_chunks = int(self.buffer_duration * self.sample_rate / self.frame_length)
                     if len(self.audio_buffer) > max_chunks:
                         self.audio_buffer.pop(0)
                     
-                    # Calculate energy
                     energy = self._calculate_energy(audio_frame)
                     
                     # Process with Porcupine (if enabled)
@@ -391,17 +365,14 @@ class AdvancedWakeWordDebugger:
                                         # Vosk detected wake word!
                                         self._mark_detection("VOSK", text, energy)
                                     else:
-                                        # Regular transcription
                                         self._log_event("VOSK", "Transcription", text, energy)
                             
-                            # Clear buffer
                             self.vosk_buffer = b''
                         
                         except Exception as e:
                             logger.error(f"Vosk error: {e}")
                             self.vosk_buffer = b''
                     
-                    # Small delay
                     await asyncio.sleep(0.001)
                 
                 except KeyboardInterrupt:
@@ -414,7 +385,6 @@ class AdvancedWakeWordDebugger:
             print("\n\nStopping...")
         
         finally:
-            # Cleanup
             if self.stream:
                 try:
                     self.stream.stop_stream()
@@ -434,7 +404,6 @@ class AdvancedWakeWordDebugger:
                 except:
                     pass
             
-            # Summary
             with open(self.log_file, 'a', encoding='utf-8') as f:
                 f.write("\n" + "=" * 80 + "\n")
                 f.write("SESSION SUMMARY\n")

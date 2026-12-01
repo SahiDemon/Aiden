@@ -172,8 +172,6 @@ def test_removing_last_passkey_ends_standing_grants(tmp_path):
     assert not service.enrolled and service.grant_remaining(token) == 0
 
 
-# ---- routes ------------------------------------------------------------------
-
 async def call(monkeypatch, service, method, path, client=("127.0.0.1", 1), headers=None, json_body=None):
     import src.api.passkeys as passkeys
     import src.api.server as server

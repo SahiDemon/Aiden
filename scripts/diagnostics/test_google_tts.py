@@ -7,7 +7,6 @@ import sys
 import asyncio
 from pathlib import Path
 
-# Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.utils.config import get_settings
@@ -23,7 +22,6 @@ async def run_google_tts_diagnostic():
     print("="*60 + "\n")
     
     try:
-        # Load settings
         settings = get_settings()
         
         print("📋 Configuration:")
@@ -39,7 +37,6 @@ async def run_google_tts_diagnostic():
             print("   Update SPEECH_TTS_PROVIDER=google in your .env file")
             return
         
-        # Check credentials file
         creds_path = settings.speech.google_tts_credentials_path
         if not creds_path:
             print("❌ Google credentials path not set!")
@@ -53,7 +50,6 @@ async def run_google_tts_diagnostic():
         
         print(f"✅ Credentials file found: {creds_path}\n")
         
-        # Initialize Google TTS client
         print("🔧 Initializing Google TTS client...")
         from google.cloud import texttospeech
         
@@ -61,7 +57,6 @@ async def run_google_tts_diagnostic():
         client = texttospeech.TextToSpeechClient()
         print("✅ Google TTS client initialized successfully!\n")
         
-        # Test synthesis
         print("🎤 Testing speech synthesis...")
         test_text = "Hello! This is a test of Google Chirp 3 HD voice synthesis."
         
@@ -82,7 +77,6 @@ async def run_google_tts_diagnostic():
             audio_config=audio_config
         )
         
-        # Save test audio
         output_file = "test_google_tts.mp3"
         with open(output_file, "wb") as f:
             f.write(response.audio_content)
@@ -93,7 +87,6 @@ async def run_google_tts_diagnostic():
         print(f"   Text: '{test_text}'")
         print()
         
-        # Play the audio
         print("🔊 Playing audio...")
         import pygame
         pygame.mixer.init()
@@ -105,7 +98,6 @@ async def run_google_tts_diagnostic():
         
         print("✅ Playback complete!\n")
         
-        # Cleanup
         try:
             os.remove(output_file)
             print(f"🧹 Cleaned up test file: {output_file}")

@@ -30,7 +30,6 @@ class ApiClient {
     }
   }
 
-  // Live mode
   async getLiveStatus() {
     return this.request('/live/status')
   }
@@ -61,7 +60,6 @@ class ApiClient {
     return response.blob()
   }
 
-  // Settings
   async getSettings() {
     return this.request('/settings')
   }
@@ -77,7 +75,6 @@ class ApiClient {
     return this.request(`/settings/providers/models?provider=${encodeURIComponent(provider)}`)
   }
 
-  // Messaging
   async sendMessage(message, isVoice = false, clientMessageId) {
     return this.request('/conversation/message', {
       method: 'POST',
@@ -85,7 +82,6 @@ class ApiClient {
     })
   }
 
-  // Conversations
   async newConversation() {
     return this.request('/conversation/new', { method: 'POST' })
   }
@@ -112,7 +108,6 @@ class ApiClient {
     return this.request(`/conversation/history?limit=${limit}`)
   }
 
-  // ESP32 Devices
   async getDevices() {
     return this.request('/esp32/devices')
   }
@@ -135,7 +130,6 @@ class ApiClient {
     })
   }
 
-  // System Stats
   async getSystemStatus() {
     return this.request('/system/status')
   }
@@ -186,7 +180,6 @@ class ApiClient {
     return this.request('/passkeys/revoke-grants', { method: 'POST' })
   }
 
-  // Active Timers
   async getActiveTimers() {
     return this.request('/timers')
   }
@@ -197,7 +190,6 @@ class ApiClient {
     })
   }
 
-  // Voice Interaction
   async activateVoice() {
     return this.request('/voice/activate', {
       method: 'POST',
