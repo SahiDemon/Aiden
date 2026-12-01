@@ -54,6 +54,8 @@ Examples depend on your configured integrations, available devices, and the info
 
 **Live mode is a real-time conversation.** Press **Live** in the dashboard for a Gemini Live voice session: talk naturally, interrupt at any time, and Aiden acts on commands while it keeps talking. It runs separately from the wake word, with a session time limit, idle timeout, and a daily spend cap. Risky actions (power, closing programs, shell commands) still need confirmation. [Live mode guide →](docs/live-mode.md)
 
+**Your phone gets safe remote access.** Behind Cloudflare Access, safe requests run as usual while risky ones (power, closing programs, shell commands, quitting Aiden) wait for your approval. Add a phone passkey and approval becomes a fingerprint or face check that covers risky actions for 10 minutes. Remote requests are rate-limited and logged, and Settings → Security shows the activity. [Remote access guide →](docs/remote-access.md)
+
 **Replies sound expressive.** Spoken replies default to streaming Gemini TTS (voice "Fola") with tone and inline expression tags, a per-key rotation and audio cache, and automatic fallback to Edge, then offline TTS. Aiden also starts speaking its planned reply before commands finish and reports failures afterwards. Pick and preview voices in **Settings → Speech**. [Speech voices →](docs/speech-voices.md)
 
 **The voice path prepares before the cue.** CPU ONNX speech detection, microphone readiness checks, and a small background warm-up help reduce cold listening delays. They improve readiness without promising a fixed response time.
@@ -80,6 +82,8 @@ flowchart TB
     Reply --> UI[Dashboard and desktop overlay]
     Core <--> Data[PostgreSQL history and Redis context]
 ```
+
+Requests from outside the PC pass an access check first, and risky commands among them wait for your approval before the executor runs them ([remote access](docs/remote-access.md)).
 
 The **assistant** coordinates the conversation. The **AI provider** proposes a structured response and commands. The **executor** runs supported actions and reports their outcomes. The dashboard and overlay display the result.
 
@@ -185,7 +189,7 @@ Hotkeys can be changed in `.env`. Wake phrases depend on the selected engine and
 | ESP32 | Smart-home controls and device state | Enable and configure your own device |
 | UPS monitoring | Optional power alerts and shutdown behavior | [UPS guide](docs/guides/ups-monitoring.md) |
 | Cloudflare Tunnel | Optional access from another device, gated by a Cloudflare Access JWT or `API_AUTH_TOKEN`; risky commands also need your approval | [Security and remote access](SECURITY.md) |
-| Phone passkey | Approve risky remote commands with a fingerprint or face check | `API_WEBAUTHN_RP_ID`, then Settings → Security |
+| Phone passkey | Approve risky remote commands with a fingerprint or face check | `API_WEBAUTHN_RP_ID`, then Settings → Security ([guide](docs/remote-access.md)) |
 
 ### What stays local—and what needs the network
 
@@ -193,7 +197,7 @@ Wake-word detection, microphone capture, speech activity detection, and Windows 
 
 Credentials belong in `.env`, never in Git. The backend normally listens on localhost and does not provide its own authenticated-user boundary. Configure access protection before publishing it remotely. [Data flow and security →](SECURITY.md)
 
-**Using Aiden from your phone is safe by default.** Anything that reaches the API from outside the PC is treated as remote. Safe requests (open an app, change the volume, chat) run straight away. Risky ones (shut down, close a program, run a command, quit Aiden) wait for your approval on screen. Add a phone passkey in Settings → Security, with a one-time code made on the PC, and approval becomes a fingerprint or face check that covers risky actions for 10 minutes. Remote requests are rate-limited, and `logs/remote_audit.jsonl` records what happened; Settings → Security shows it and can clear it. Settings: `API_REMOTE_CONFIRM_DANGEROUS`, `API_WEBAUTHN_RP_ID`, `API_WEBAUTHN_ORIGINS`, `API_APPROVAL_GRANT_MINUTES`.
+Anything that reaches the API from outside the PC counts as remote: safe requests run, and risky ones wait for your approval (a Confirm tap, or a phone passkey check once you add one). Remote requests are rate-limited and written to `logs/remote_audit.jsonl`. Full setup and settings: [Remote access guide](docs/remote-access.md).
 
 <details>
 <summary><strong>Project map and development commands</strong></summary>
@@ -206,6 +210,7 @@ Aiden/
 ├── config/              Shared prompts and configuration assets
 ├── packaging/           Backend executable definitions
 ├── tests/               Backend regression tests
+├── .github/workflows/   CI: backend and dashboard tests, dashboard build
 ├── scripts/             Release builds, Windows helpers, and diagnostics
 ├── tools/               Optional local Windows helpers
 └── docs/                Setup, architecture, and integration guides
@@ -245,6 +250,7 @@ Environments, model binaries, logs, caches, and generated builds stay local. Som
 | [Live mode](docs/live-mode.md) | You want real-time Gemini Live voice conversations. |
 | [Speech voices](docs/speech-voices.md) | You want to change or add spoken-reply voices. |
 | [Receptionist](docs/receptionist.md) | You are exploring the experimental call-handling prototype. |
+| [Remote access](docs/remote-access.md) | You want to use Aiden from your phone with passkey approval. |
 | [Security](SECURITY.md) | You are configuring credentials or remote access. |
 | [Changelog](docs/CHANGELOG.md) | You want the project history. |
 

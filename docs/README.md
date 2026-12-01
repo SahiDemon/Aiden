@@ -14,6 +14,7 @@ Start with [Windows setup](setup.md), then use [configuration](configuration.md)
 | [Build and release](../scripts/release/README.md) | Executable definitions and installer commands |
 | [Script directory](../scripts/README.md) | Utilities, diagnostics, and Windows helpers |
 | [Contributing](../CONTRIBUTING.md) | Development commands, checks, and PR expectations |
+| [Remote access](remote-access.md) | Using Aiden from your phone: Cloudflare Access, passkey approval, audit log |
 | [Security](../SECURITY.md) | Credential handling and remote access |
 
 ## Integration guides
