@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — 2026-12-02
+
+- Remote requests (Cloudflare Tunnel, Tailscale, token) can still run safe commands, but power actions, closing programs, shell commands and quitting Aiden now wait for approval on screen. With a phone passkey set up in Settings → Security, approval is a fingerprint or face check and one approval covers dangerous commands for 10 minutes. Passkeys can only be added from the PC with a one-time code. New settings: `API_REMOTE_CONFIRM_DANGEROUS`, `API_WEBAUTHN_RP_ID`, `API_WEBAUTHN_ORIGINS`, `API_APPROVAL_GRANT_MINUTES`.
+- Remote callers are rate-limited, and `logs/remote_audit.jsonl` records blocked requests, remote messages and approvals. Settings → Security shows recent remote activity and can clear it.
+- Added `scripts/diagnostics/latency_report.py` for per-stage latency figures, a GitHub Actions workflow (backend and dashboard tests, dashboard build) and `constraints.txt` for repeatable installs.
+- Moved the assistant's helper functions into `src/core/assistant_helpers.py` with no behaviour change. Updated `SECURITY.md` for the new login and approval model.
+
 ## Unreleased — 2026-11-20
 
 - Switched spoken replies to Gemini TTS (`gemini-3.8-flash-lite-tts`, voice "Fola") with streaming playback (~0.8–1.0 s to first audio), per-key rotation, an audio cache, and automatic fallback to Edge then offline TTS. New `SPEECH_GEMINI_TTS_*` settings (also editable in dashboard Settings → Speech). Style direction is a leading `[tone]` bracket only.
