@@ -195,6 +195,88 @@ class ApiClient {
       method: 'POST',
     })
   }
+
+  // Game Booster & App Manager
+  async getBoosterStatus() {
+    return this.request('/booster/status')
+  }
+
+  async getBoosterApps(includeProtected = false) {
+    return this.request(`/booster/apps?include_protected=${includeProtected ? 'true' : 'false'}`)
+  }
+
+  async triggerBoost(profileId = null, appOverrides = null) {
+    const body = {}
+    if (profileId) body.profile_id = profileId
+    if (appOverrides && Object.keys(appOverrides).length) body.app_overrides = appOverrides
+    return this.request('/booster/boost', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+  }
+
+  async triggerRestore(appKeys = null) {
+    return this.request('/booster/restore', {
+      method: 'POST',
+      body: JSON.stringify(appKeys ? { app_keys: appKeys } : {}),
+    })
+  }
+
+  async getBoosterProfiles() {
+    return this.request('/booster/profiles')
+  }
+
+  async upsertBoosterProfile(profileId, profile) {
+    return this.request(`/booster/profiles/${encodeURIComponent(profileId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(profile),
+    })
+  }
+
+  async activateBoosterProfile(profileId) {
+    return this.request(`/booster/profiles/${encodeURIComponent(profileId)}/activate`, {
+      method: 'POST',
+    })
+  }
+
+  async deleteBoosterProfile(profileId) {
+    return this.request(`/booster/profiles/${encodeURIComponent(profileId)}`, {
+      method: 'DELETE',
+    })
+  }
+
+  async getWatchedGames() {
+    return this.request('/booster/games')
+  }
+
+  async saveWatchedGames(games) {
+    return this.request('/booster/games', {
+      method: 'PUT',
+      body: JSON.stringify({ games }),
+    })
+  }
+
+  async scanInstalledGames() {
+    return this.request('/booster/games/scan', { method: 'POST' })
+  }
+
+  async updateBoosterSettings(settings) {
+    return this.request('/booster/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    })
+  }
+
+  async getBoosterServices() {
+    return this.request('/booster/services')
+  }
+
+  async updateProtectedExtras(protectedExtras) {
+    return this.request('/booster/protected', {
+      method: 'PUT',
+      body: JSON.stringify({ protected_extras: protectedExtras }),
+    })
+  }
 }
 
 const api = new ApiClient()

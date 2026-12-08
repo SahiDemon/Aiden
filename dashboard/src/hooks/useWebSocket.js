@@ -17,6 +17,7 @@ export const useWebSocket = (url = getWsUrl()) => {
   const [deviceUpdates, setDeviceUpdates] = useState(null)
   const [speakingText, setSpeakingText] = useState('')
   const [timerUpdates, setTimerUpdates] = useState(null)
+  const [boosterUpdate, setBoosterUpdate] = useState(null)
   const [confirmations, setConfirmations] = useState([])
   const [audioBlocked, setAudioBlocked] = useState(false)
   const [audioEnabled, setAudioEnabled] = useState(true)
@@ -245,6 +246,10 @@ export const useWebSocket = (url = getWsUrl()) => {
               // Timer state changed (created, cancelled, completed)
               setTimerUpdates(data.data)
               break
+
+            case 'booster_update':
+              setBoosterUpdate(data.data)
+              break
               
             case 'tts_audio':
               if (data.data?.audio_uri && audioEnabledRef.current) {
@@ -326,6 +331,7 @@ export const useWebSocket = (url = getWsUrl()) => {
     deviceUpdates,
     speakingText,
     timerUpdates,
+    boosterUpdate,
     confirmations,
     dismissConfirmation: id => setConfirmations(prev => prev.filter(item => item.id !== id)),
     sendMessage,
