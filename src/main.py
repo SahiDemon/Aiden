@@ -161,6 +161,7 @@ api_server_task: Optional[asyncio.Task] = None
 overlay_launcher: Optional[object] = None
 ups_monitor: Optional[object] = None
 media_idle_monitor: Optional[object] = None
+game_watcher: Optional[object] = None
 cloudflare_tunnel_process: Optional[object] = None
 shutdown_event = threading.Event()
 restart_event = threading.Event()
@@ -720,6 +721,15 @@ async def initialize_services():
             media_idle_monitor.start()
         except Exception as e:
             logger.warning(f"Could not start Media Idle monitoring: {e}")
+
+        # 5.7. Start Game Booster Auto-Boost watcher
+        try:
+            global game_watcher
+            from src.utils.game_watcher import get_game_watcher
+            game_watcher = get_game_watcher()
+            game_watcher.start()
+        except Exception as e:
+            logger.warning(f"Could not start Game Watcher: {e}")
         
         # 6. Greet user
         await assistant.greet_user()
@@ -745,7 +755,7 @@ async def initialize_services():
 
 async def cleanup():
     """Cleanup all services"""
-    global wake_word_detector, hotkey_listener, toggle_hotkey_listener, stop_listening_hotkey_listener, api_server_task, overlay_launcher, ups_monitor, media_idle_monitor, cloudflare_tunnel_process
+    global wake_word_detector, hotkey_listener, toggle_hotkey_listener, stop_listening_hotkey_listener, api_server_task, overlay_launcher, ups_monitor, media_idle_monitor, game_watcher, cloudflare_tunnel_process
     
     logger.info("=" * 70)
     logger.info("SHUTTING DOWN AIDEN")
@@ -788,6 +798,10 @@ async def cleanup():
         if media_idle_monitor:
             logger.info("Stopping Media Idle monitor...")
             media_idle_monitor.stop()
+
+        if game_watcher:
+            logger.info("Stopping Game Watcher...")
+            await game_watcher.stop()
 
         # Only stop the connector this Aiden instance started. A previously
         # installed service or an already-running replica is intentionally

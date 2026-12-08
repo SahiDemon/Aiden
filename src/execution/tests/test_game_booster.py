@@ -1,0 +1,262 @@
+"""Unit tests for Aiden Game Booster & Auto-Boost GameWatcher."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from src.execution.game_booster import GameBooster, Win32ProcessOps
+from src.utils.booster_store import BoosterStore
+from src.utils.command_capabilities import command_action_error
+from src.utils.game_watcher import GameWatcher
+from src.utils.system_parsers import parse_powercfg_plans
+
+
+class FakeProc:
+    def __init__(self, pid: int, name: str, rss_mb: float = 200.0, exe: str = "", status: str = "running"):
+        self.pid = pid
+        self.info = {
+            "pid": pid,
+            "name": name,
+            "exe": exe or f"C:\\Apps\\{name}",
+            "memory_info": SimpleNamespace(rss=int(rss_mb * 1024 * 1024)),
+            "cpu_percent": 2.5,
+            "status": status,
+            "cwd": "C:\\Apps",
+        }
+        self.suspended = False
+        self.resumed = False
+        self.terminated = False
+        self.killed = False
+
+    def suspend(self):
+        self.suspended = True
+
+    def resume(self):
+        self.resumed = True
+
+    def terminate(self):
+        self.terminated = True
+
+    def kill(self):
+        self.killed = True
+
+
+class FakeWin32(Win32ProcessOps):
+    def __init__(self):
+        self.wm_closed = []
+        self.trimmed = []
+        self.eco_calls = []
+        self.priority_calls = []
+        self.launched = []
+        self.service_calls = []
+
+    def send_wm_close(self, pids):
+        pids = list(pids)
+        self.wm_closed.extend(pids)
+        return len(pids)
+
+    def empty_working_set(self, pid):
+        self.trimmed.append(pid)
+        return True
+
+    def set_eco_qos(self, pid, enable):
+        self.eco_calls.append((pid, enable))
+        return True
+
+    def set_high_priority(self, pid, enable):
+        self.priority_calls.append((pid, enable))
+        return True
+
+    def control_service(self, service_name, action):
+        self.service_calls.append((service_name, action))
+        return True
+
+    def launch_detached(self, exe, cwd=None):
+        self.launched.append((exe, cwd))
+        return True
+
+
+def _make_booster(tmp_path):
+    store = BoosterStore(
+        config_path=tmp_path / "booster_config.json",
+        session_path=tmp_path / "boost_session.json",
+    )
+    sys_ctrl = MagicMock()
+    sys_ctrl.get_active_power_plan = AsyncMock(return_value={"guid": "381b4222-guid", "name": "Balanced"})
+    sys_ctrl.set_power_plan = AsyncMock(return_value=(True, {"guid": "8c5e7fda-guid", "name": "High performance"}))
+    sys_ctrl.set_power_plan_by_guid = AsyncMock(return_value=(True, {"message": "Restored"}))
+    win32 = FakeWin32()
+    booster = GameBooster(store=store, system_controller=sys_ctrl, win32_ops=win32)
+    return booster, sys_ctrl, win32
+
+
+def test_parse_powercfg_plans_marks_active():
+    sample = (
+        "Existing Power Schemes (* Active)\n"
+        "-----------------------------------\n"
+        "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced) *\n"
+        "Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (High performance)\n"
+    )
+    plans = parse_powercfg_plans(sample)
+    assert len(plans) == 2
+    assert plans[0]["active"] is True
+    assert plans[1]["active"] is False
+
+
+def test_command_capabilities_game_booster_validation():
+    assert command_action_error({"type": "game_booster", "params": {"action": "boost", "profile": "gaming"}}) is None
+    assert command_action_error({"type": "game_booster", "params": {"action": "suspend_app", "app": "Chrome"}}) is None
+    assert command_action_error({"type": "game_booster", "params": {"action": "invalid_action"}}) is not None
+
+
+@pytest.mark.asyncio
+async def test_grouping_close_super_sleep_eco_and_restore(tmp_path, monkeypatch):
+    booster, sys_ctrl, win32 = _make_booster(tmp_path)
+    procs = {
+        101: FakeProc(101, "chrome.exe", 500.0, r"C:\Program Files\Google\Chrome\chrome.exe"),
+        102: FakeProc(102, "chrome.exe", 350.0, r"C:\Program Files\Google\Chrome\chrome.exe"),
+        201: FakeProc(201, "Code.exe", 600.0, r"C:\Users\me\Code.exe"),
+        301: FakeProc(301, "Discord.exe", 220.0, r"C:\Users\me\Discord.exe"),
+        401: FakeProc(401, "explorer.exe", 120.0, r"C:\Windows\explorer.exe"),
+        501: FakeProc(501, "msiafterburner.exe", 80.0, r"C:\MSI\MSIAfterburner.exe"),
+    }
+
+    monkeypatch.setattr("psutil.process_iter", lambda attrs=None: list(procs.values()))
+    monkeypatch.setattr("psutil.Process", lambda pid: procs[pid])
+    monkeypatch.setattr("psutil.pid_exists", lambda pid: False)
+    monkeypatch.setattr(booster, "_self_protected_pids", lambda: set())
+    monkeypatch.setattr(booster, "_is_on_battery", lambda: False)
+    monkeypatch.setattr("src.execution.game_booster.broadcast_message", AsyncMock())
+
+    groups = booster.list_running_app_groups()
+    keys = [g["key"] for g in groups]
+    assert "chrome.exe" in keys
+    assert "explorer.exe" not in keys
+    assert "msiafterburner.exe" not in keys  # protected by default hardware whitelist
+
+    chrome = next(g for g in groups if g["key"] == "chrome.exe")
+    assert chrome["pid_count"] == 2
+    assert chrome["memory_mb"] == 850.0
+
+    res = await booster.boost(
+        profile_id="gaming",
+        app_overrides={"chrome.exe": "close", "code.exe": "suspend", "discord.exe": "eco"},
+    )
+    assert res["success"] is True
+    assert set(win32.wm_closed) == {101, 102}
+    assert procs[201].suspended is True
+    assert 201 in win32.trimmed
+    assert (301, True) in win32.eco_calls
+    sys_ctrl.set_power_plan.assert_awaited_once_with("high_performance")
+
+    # Simulate crash recovery: reload GameBooster from disk snapshot and restore.
+    reloaded = GameBooster(store=booster.store, system_controller=sys_ctrl, win32_ops=win32)
+    assert reloaded.get_status()["active"] is True
+
+    restore_res = await reloaded.restore()
+    assert restore_res["success"] is True
+    assert procs[201].resumed is True
+    assert (301, False) in win32.eco_calls
+    # Chrome had 2 PIDs but must only be relaunched ONCE.
+    assert len(win32.launched) == 1
+    assert win32.launched[0][0].endswith("chrome.exe")
+    sys_ctrl.set_power_plan_by_guid.assert_awaited_once_with("381b4222-guid")
+    assert reloaded.get_status()["active"] is False
+
+
+@pytest.mark.asyncio
+async def test_battery_guard_skips_high_performance_plan(tmp_path, monkeypatch):
+    booster, sys_ctrl, _win32 = _make_booster(tmp_path)
+    procs = {201: FakeProc(201, "Code.exe", 400.0)}
+    monkeypatch.setattr("psutil.process_iter", lambda attrs=None: list(procs.values()))
+    monkeypatch.setattr("psutil.Process", lambda pid: procs[pid])
+    monkeypatch.setattr(booster, "_self_protected_pids", lambda: set())
+    monkeypatch.setattr(booster, "_is_on_battery", lambda: True)
+    monkeypatch.setattr("src.execution.game_booster.broadcast_message", AsyncMock())
+
+    await booster.boost(profile_id="super_sleep", app_overrides={"code.exe": "suspend"})
+    sys_ctrl.set_power_plan.assert_not_awaited()
+    assert booster.get_status()["session"]["power_plan_skipped_reason"] == "on_battery"
+
+
+@pytest.mark.asyncio
+async def test_no_force_kill_preserves_unresponsive_app(tmp_path, monkeypatch):
+    booster, _sys_ctrl, _win32 = _make_booster(tmp_path)
+    booster.update_settings({"force_kill_unresponsive": False, "graceful_close_timeout_seconds": 0.5})
+    proc = FakeProc(701, "notepad.exe", 50.0)
+    monkeypatch.setattr("psutil.process_iter", lambda attrs=None: [proc])
+    monkeypatch.setattr("psutil.Process", lambda pid: proc)
+    monkeypatch.setattr("psutil.pid_exists", lambda pid: True)  # simulates unsaved dialog keeping app open
+    monkeypatch.setattr(booster, "_self_protected_pids", lambda: set())
+    monkeypatch.setattr(booster, "_is_on_battery", lambda: True)
+    monkeypatch.setattr("src.execution.game_booster.broadcast_message", AsyncMock())
+
+    await booster.boost(profile_id="gaming", app_overrides={"notepad.exe": "close"})
+    assert proc.terminated is False
+    assert proc.killed is False
+    assert booster.get_status()["summary"]["closed_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_access_denied_is_reported_as_skipped_not_closed(tmp_path, monkeypatch):
+    import psutil
+
+    booster, _sys_ctrl, _win32 = _make_booster(tmp_path)
+    proc = FakeProc(801, "MouseWithoutBorders.exe", 32.0)
+
+    def _deny():
+        raise psutil.AccessDenied(801)
+
+    proc.terminate = _deny
+    proc.kill = _deny
+
+    monkeypatch.setattr("psutil.process_iter", lambda attrs=None: [proc])
+    monkeypatch.setattr("psutil.Process", lambda pid: proc)
+    monkeypatch.setattr("psutil.pid_exists", lambda pid: True)
+    monkeypatch.setattr(booster, "_self_protected_pids", lambda: set())
+    monkeypatch.setattr(booster, "_is_on_battery", lambda: True)
+    monkeypatch.setattr("src.execution.game_booster.broadcast_message", AsyncMock())
+
+    res = await booster.boost(profile_id="gaming", app_overrides={"mousewithoutborders.exe": "close"})
+    status = booster.get_status()
+    assert status["active"] is False
+    assert status["summary"]["closed_count"] == 0
+    assert len(res["skipped"]) == 1
+    assert "Administrator" in res["skipped"][0]["reason"]
+
+
+@pytest.mark.asyncio
+async def test_game_watcher_launch_confirm_and_exit_grace(tmp_path, monkeypatch):
+    booster, _sys_ctrl, _win32 = _make_booster(tmp_path)
+    booster.set_watched_games([{"exe": "cyberpunk2077.exe", "name": "Cyberpunk 2077", "profile_id": "gaming", "enabled": True}])
+    booster.update_settings({"launch_confirm_seconds": 3, "exit_grace_seconds": 10})
+
+    boost_mock = AsyncMock(return_value={"success": True})
+    restore_mock = AsyncMock(return_value={"success": True})
+    monkeypatch.setattr(booster, "boost", boost_mock)
+    monkeypatch.setattr(booster, "restore", restore_mock)
+
+    watcher = GameWatcher(booster=booster)
+    running = {"cyberpunk2077.exe"}
+    monkeypatch.setattr(watcher, "_running_process_names", lambda: set(running))
+
+    await watcher.poll_once(now=100.0)
+    boost_mock.assert_not_awaited()  # still confirming
+
+    await watcher.poll_once(now=103.5)
+    boost_mock.assert_awaited_once_with(
+        profile_id="gaming",
+        trigger="auto:cyberpunk2077.exe",
+        trigger_name="Cyberpunk 2077",
+    )
+
+    # Simulate active auto session and game exit.
+    booster._session_state["active_session"] = {"trigger": "auto:cyberpunk2077.exe", "apps": [{"key": "chrome.exe", "restored": False}]}
+    running.clear()
+    await watcher.poll_once(now=200.0)
+    restore_mock.assert_not_awaited()  # inside 10s grace period
+
+    await watcher.poll_once(now=211.0)
+    restore_mock.assert_awaited_once()

@@ -312,30 +312,67 @@ class SystemController:
 
         return success, {"type": "airplane_mode", "message": " ".join(message_parts).strip()}
 
+    async def get_active_power_plan(self) -> Optional[dict]:
+        """Return the currently active Windows power plan {'guid', 'name'}."""
+        success, stdout, stderr = self._run_command(["powercfg", "/L"])
+        if not success:
+            logger.error(f"Failed to list power plans: {stderr}")
+            return None
+        plans = parse_powercfg_plans(stdout)
+        active = next((plan for plan in plans if plan.get("active")), None)
+        if active:
+            return {"guid": active["guid"], "name": active["name"]}
+        return None
+
+    async def set_power_plan_by_guid(self, guid: str) -> tuple[bool, Optional[dict]]:
+        """Activate a specific Windows power plan by GUID."""
+        if not guid:
+            return False, {"type": "power", "message": "Missing power plan GUID."}
+        success, _, stderr = self._run_command(["powercfg", "/S", guid])
+        if not success:
+            logger.error(f"Failed to set power plan {guid}: {stderr}")
+            return False, {"type": "power", "message": "Failed to restore power plan."}
+        return True, {"type": "power", "message": "Power plan restored."}
+
     async def set_power_plan(self, mode: str) -> tuple[bool, Optional[dict]]:
-        """Switch between Balanced and Power Saver plans."""
+        """Switch between Balanced, Power Saver, High Performance, and Ultimate Performance plans."""
         success, stdout, stderr = self._run_command(["powercfg", "/L"])
         if not success:
             logger.error(f"Failed to list power plans: {stderr}")
             return False, {"type": "power", "message": "Unable to list power plans."}
 
         plans = parse_powercfg_plans(stdout)
-        target_name = "power saver" if mode == "power_saver" else "balanced"
-        target = next(
-            (plan for plan in plans if target_name in plan["name"].lower()),
-            None,
-        )
+        candidates_by_mode = {
+            "power_saver": ("power saver",),
+            "balanced": ("balanced",),
+            "high_performance": ("ultimate performance", "high performance"),
+            "ultimate_performance": ("ultimate performance", "high performance"),
+        }
+        target_names = candidates_by_mode.get(mode, ("balanced",))
+        target = None
+        for target_name in target_names:
+            target = next(
+                (plan for plan in plans if target_name in str(plan["name"]).lower()),
+                None,
+            )
+            if target:
+                break
         if not target:
-            logger.error(f"Power plan '{target_name}' not found.")
-            return False, {"type": "power", "message": f"{target_name.title()} plan not found."}
+            label = target_names[-1].title()
+            logger.error(f"Power plan '{label}' not found.")
+            return False, {"type": "power", "message": f"{label} plan not found."}
 
-        success, _, stderr = self._run_command(["powercfg", "/S", target["guid"]])
+        success, _, stderr = self._run_command(["powercfg", "/S", str(target["guid"])])
         if not success:
             logger.error(f"Failed to set power plan: {stderr}")
             return False, {"type": "power", "message": "Failed to change power plan."}
 
-        mode_label = "Power saver" if mode == "power_saver" else "Balanced"
-        return True, {"type": "power", "message": f"{mode_label} plan activated."}
+        return True, {
+            "type": "power",
+            "guid": target["guid"],
+            "name": target["name"],
+            "message": f"{target['name']} plan activated.",
+        }
 
     async def set_brightness(self, level: int) -> tuple[bool, Optional[dict]]:
         """Set monitor brightness via ClickMonitorDDC."""

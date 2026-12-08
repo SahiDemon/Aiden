@@ -141,19 +141,23 @@ def select_primary_bluetooth_device(devices: List[Dict[str, str]]) -> Optional[D
     return best_device
 
 
-def parse_powercfg_plans(output: str) -> List[Dict[str, str]]:
+def parse_powercfg_plans(output: str) -> List[Dict[str, object]]:
     """
     Parse `powercfg /L` output into plan dictionaries.
     """
-    plans: List[Dict[str, str]] = []
+    plans: List[Dict[str, object]] = []
     pattern = re.compile(
-        r"Power Scheme GUID:\s+([0-9a-fA-F-]+)\s+\(([^)]+)\)(?:\s+\*)?"
+        r"Power Scheme GUID:\s+([0-9a-fA-F-]+)\s+\(([^)]+)\)(\s+\*)?"
     )
     for line in output.splitlines():
         line = line.strip()
         match = pattern.search(line)
         if not match:
             continue
-        guid, name = match.groups()
-        plans.append({"guid": guid.strip(), "name": name.strip()})
+        guid, name, active_marker = match.groups()
+        plans.append({
+            "guid": guid.strip(),
+            "name": name.strip(),
+            "active": bool(active_marker),
+        })
     return plans
