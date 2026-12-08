@@ -271,6 +271,8 @@ from src.api.speech_options import router as speech_options_router
 app.include_router(speech_options_router)
 from src.api.passkey_routes import router as passkey_router
 app.include_router(passkey_router)
+from src.api.booster_routes import router as booster_router
+app.include_router(booster_router)
 
 
 @app.get("/api/v1/health")

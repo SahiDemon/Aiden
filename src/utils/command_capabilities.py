@@ -34,6 +34,10 @@ ACTION_SETS = {
         "confirm_shutdown", "yes", "shutdown", "proceed",
         "cancel_shutdown", "no", "cancel", "abort", "get_status", "status",
     },
+    "game_booster": {
+        "boost", "restore", "status", "suspend_app", "resume_app",
+        "close_app", "eco_app", "enable_auto_boost", "disable_auto_boost",
+    },
 }
 COMMAND_TYPES = set(ACTION_SETS) | {
     "launch_app", "kill_process", "media_control", "fan_control", "shell_command",

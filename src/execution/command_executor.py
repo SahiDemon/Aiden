@@ -21,7 +21,7 @@ logger = get_logger(__name__)
 _SCHEDULABLE_COMMAND_TYPES = {
     "launch_app", "kill_process", "system_command", "system_control",
     "fan_control", "media_control", "wake_word_control", "ups_control",
-    "shell_command",
+    "game_booster", "shell_command",
 }
 _LEGACY_MEDIA_ACTIONS = {
     "play", "pause", "resume", "next", "previous", "set_volume",
@@ -134,7 +134,10 @@ class CommandExecutor:
                 
                 case "ups_control":
                     success, response_data = await self._handle_ups_control(params)
-                
+
+                case "game_booster":
+                    success, response_data = await self._handle_game_booster(params)
+
                 case "shell_command":
                     success, error_message = await self._handle_shell_command(params)
                 
@@ -908,8 +911,59 @@ class CommandExecutor:
                 "get_status",
                 "status",
             }
+
+        if command_type == "game_booster":
+            return True
         
         return False
+
+    async def _handle_game_booster(self, params: Dict[str, Any]) -> tuple[bool, Optional[Dict[str, Any]]]:
+        from src.execution.game_booster import get_game_booster
+
+        booster = get_game_booster()
+        action = str(params.get("action") or "").strip().lower()
+        profile = params.get("profile") or params.get("profile_id")
+        app_name = params.get("app") or params.get("name")
+
+        if action == "boost":
+            result = await booster.boost(profile_id=profile, trigger="voice")
+            return bool(result.get("success")), {"type": "game_booster", "message": result.get("message", "")}
+        if action == "restore":
+            result = await booster.restore()
+            return bool(result.get("success")), {"type": "game_booster", "message": result.get("message", "")}
+        if action == "status":
+            st = booster.get_status()
+            if st["active"]:
+                s = st["summary"]
+                freed_gb = round(s["ram_freed_mb"] / 1024, 2)
+                msg = (
+                    f"Game Booster is active with {s['total_managed']} apps managed "
+                    f"({s['closed_count']} closed, {s['suspended_count']} super-sleeping, {s['eco_count']} in Eco) "
+                    f"and roughly {freed_gb:.2f} GB RAM freed."
+                )
+            else:
+                auto_state = "on" if st["settings"].get("auto_boost_enabled", True) else "off"
+                msg = f"Game Booster is idle. Auto-Boost is {auto_state}."
+            return True, {"type": "game_booster", "message": msg}
+        if action == "suspend_app":
+            result = await booster.apply_single_app(str(app_name or ""), "suspend")
+            return bool(result.get("success")), {"type": "game_booster", "message": result.get("message", "")}
+        if action == "close_app":
+            result = await booster.apply_single_app(str(app_name or ""), "close")
+            return bool(result.get("success")), {"type": "game_booster", "message": result.get("message", "")}
+        if action == "eco_app":
+            result = await booster.apply_single_app(str(app_name or ""), "eco")
+            return bool(result.get("success")), {"type": "game_booster", "message": result.get("message", "")}
+        if action == "resume_app":
+            result = await booster.resume_single_app(str(app_name or ""))
+            return bool(result.get("success")), {"type": "game_booster", "message": result.get("message", "")}
+        if action == "enable_auto_boost":
+            booster.update_settings({"auto_boost_enabled": True})
+            return True, {"type": "game_booster", "message": "Auto-Boost enabled."}
+        if action == "disable_auto_boost":
+            booster.update_settings({"auto_boost_enabled": False})
+            return True, {"type": "game_booster", "message": "Auto-Boost disabled."}
+        return False, {"type": "game_booster", "message": f"Unsupported Game Booster action: {action}"}
 
 
 _command_executor: Optional[CommandExecutor] = None

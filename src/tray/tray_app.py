@@ -93,9 +93,16 @@ class AidenTrayApp:
         """Build the tray menu based on current settings and state."""
         wake_word_enabled = self.get_wake_word_state()
         status_text = "Disable Wake Word" if wake_word_enabled else "Enable Wake Word"
+        booster_active, freed_mb = self.get_booster_state()
+        boost_label = (
+            f"Restore Apps ({round(freed_mb / 1024, 1)} GB freed)"
+            if booster_active and freed_mb >= 100
+            else ("Restore Apps" if booster_active else "Boost PC (Game Mode)")
+        )
 
         items = [
             pystray.MenuItem("Open Dashboard", self.open_dashboard),
+            pystray.MenuItem(boost_label, self.toggle_game_booster),
             pystray.MenuItem(status_text, self.toggle_wake_word),
             pystray.MenuItem("Settings", self.open_settings),
         ]
@@ -161,6 +168,32 @@ class AidenTrayApp:
         if self.wake_word_manager:
             return self.wake_word_manager.get_state()
         return True  # Default to enabled
+
+    def get_booster_state(self) -> tuple[bool, float]:
+        try:
+            from src.execution.game_booster import get_game_booster
+            status = get_game_booster().get_status()
+            return bool(status.get("active")), float(status.get("summary", {}).get("ram_freed_mb", 0.0))
+        except Exception:
+            return False, 0.0
+
+    def toggle_game_booster(self, icon, item):
+        """Toggle Game Booster boost / restore from the system tray."""
+        try:
+            if not self.event_loop:
+                logger.error("Event loop not available")
+                return
+            import asyncio
+            from src.execution.game_booster import get_game_booster
+
+            booster = get_game_booster()
+            active = booster.get_status().get("active")
+            coro = booster.restore() if active else booster.boost(trigger="tray")
+            future = asyncio.run_coroutine_threadsafe(coro, self.event_loop)
+            future.result(timeout=15)
+            self.update_menu(icon)
+        except Exception as e:
+            logger.error(f"Error toggling Game Booster from tray: {e}", exc_info=True)
     
     def update_menu(self, icon=None):
         """Update the tray menu"""
