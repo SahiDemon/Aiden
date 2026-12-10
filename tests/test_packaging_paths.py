@@ -39,3 +39,15 @@ def test_packaging_resolves_sources_and_assets_from_its_location(monkeypatch, tm
         assert Path(source).is_relative_to(root)
         assert destination in {"config", "dashboard/build", "sounds", "vosk_models", "tools"}
     assert recorded["executable"]["icon"] == [str(root / "desktop" / "src-tauri" / "icons" / "icon.ico")]
+
+
+@pytest.mark.parametrize("filename", ["Aiden.spec", "AidenConsole.spec", "AidenBackend.spec"])
+def test_spec_icon_exists(filename):
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "packaging" / filename).read_text(encoding="utf-8")
+    match = re.search(r"icon=\[str\(project_root((?:\s*/\s*['\"][^'\"]+['\"])+)\)\]", text)
+    assert match, f"no icon line in {filename}"
+    parts = re.findall(r"['\"]([^'\"]+)['\"]", match.group(1))
+    assert (root.joinpath(*parts)).is_file(), f"{filename} icon missing: {'/'.join(parts)}"
