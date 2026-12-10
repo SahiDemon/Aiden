@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1 — 2026-12-10
+
+**New setup app**
+- `Aiden-Setup.exe` is now a small animated setup app (a few MB) instead of the plain installer window. The Aiden logo ignites, a progress ring follows the real download and install, and it folds into the logo with a bloom before Aiden opens. No wizard pages and no admin prompt.
+- It downloads the newest Aiden from GitHub, checks the signature, closes a running Aiden, installs for your user and opens it. If Aiden is already up to date it just opens it.
+- Clear screens for no internet, a failed signature check, low disk space and a failed install, with Try again, the log, and a link to the full installer. You can cancel during the download.
+- The full offline installer is still on every release as `Aiden_<version>_x64-setup.exe`. In-app updates use it, unchanged.
+
 ## 2.1.0 — 2026-12-10
 
 **Updates and install**
