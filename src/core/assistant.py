@@ -59,6 +59,35 @@ from src.core.assistant_helpers import (
 )  # noqa: F401  (re-exported)
 
 
+_LAUNCH_REQUEST_RE = re.compile(
+    r"^(?:(?:hey\s+aiden|aiden)[,\s]+)?(?:please\s+)?(?:open|launch|start|play|run)\s+(?:up\s+)?(?:the\s+)?(.+?)[\s.!?]*$",
+    re.IGNORECASE,
+)
+_GOOGLE_SEARCH_CMD_RE = re.compile(r"google\.com/search", re.IGNORECASE)
+
+
+def _is_launch_request(user_text: str) -> bool:
+    """True for "open/launch/start/play/run <name>" with no web or media hint."""
+    m = _LAUNCH_REQUEST_RE.match((user_text or "").strip())
+    if not m:
+        return False
+    target = m.group(1).lower()
+    if re.search(r"\b(on|in)\s+(youtube|spotify|jellyfin|netflix)\b|\.(com|org|net|io)\b|https?://", target):
+        return False
+    return True
+
+
+def _is_google_search_only(ai_response: Optional[Dict[str, Any]]) -> bool:
+    """True when the plan is nothing but one Google search shell command."""
+    commands = (ai_response or {}).get("commands") or []
+    if len(commands) != 1:
+        return False
+    cmd = commands[0] or {}
+    if cmd.get("type") != "shell_command":
+        return False
+    return bool(_GOOGLE_SEARCH_CMD_RE.search(str((cmd.get("params") or {}).get("command", ""))))
+
+
 class AidenAssistant:
     """
     Main assistant orchestrator
@@ -1316,6 +1345,22 @@ class AidenAssistant:
                 )
 
             ai_response = self._maybe_apply_simple_fan_heuristic(user_text, ai_response)
+
+            # "Open <name>" must look at installed apps/games before falling back to a web search.
+            if (
+                fast_plan is None
+                and "installed_apps" not in (needs_context or [])
+                and _is_launch_request(user_text)
+                and _is_google_search_only(ai_response)
+            ):
+                logger.warning("Launch request answered with a Google search; retrying with installed_apps context")
+                needs_context = list(needs_context or []) + ["installed_apps"]
+                retry_messages = await self.context_manager.build_messages(
+                    user_text, context, needs_context=needs_context
+                )
+                retry_response = await llm.chat(retry_messages)
+                if retry_response:
+                    ai_response = retry_response
 
             # Dynamic Safeguard for Question Refusals & Placeholders:
             # Step 1: Attempt dynamic re-prompt if response is an unhelpful refusal/deferral.
