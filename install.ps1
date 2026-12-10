@@ -2,7 +2,6 @@
 [CmdletBinding()]
 param(
     [switch]$Dev,
-    [switch]$IncludeOverlay,
     [switch]$SkipModel,
     [switch]$SkipDashboard,
     [switch]$CheckOnly
@@ -33,7 +32,7 @@ try {
     }
     Write-Host $pythonVersion
 
-    if (-not $SkipDashboard -or $IncludeOverlay) {
+    if (-not $SkipDashboard) {
         if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
             throw 'Install Node.js 22.12 or newer, then reopen PowerShell.'
         }
@@ -92,13 +91,11 @@ try {
 
     $projects = @()
     if (-not $SkipDashboard) { $projects += 'dashboard' }
-    if ($IncludeOverlay) { $projects += 'overlay' }
     foreach ($project in $projects) {
         Push-Location (Join-Path $PSScriptRoot $project)
         try {
             Invoke-Native -Command npm.cmd -Arguments @('ci')
-            $build = if ($project -eq 'overlay') { 'build:app' } else { 'build' }
-            Invoke-Native -Command npm.cmd -Arguments @('run', $build)
+            Invoke-Native -Command npm.cmd -Arguments @('run', 'build')
         } finally {
             Pop-Location
         }

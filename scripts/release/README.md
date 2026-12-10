@@ -3,18 +3,20 @@
 Run these from the repository root after completing [setup](../../docs/setup.md):
 
 ```powershell
-# Backend, dashboard, and Electron installer
-.\scripts\release\build_release.ps1
+# Desktop app installer: dashboard, backend sidecar, Tauri shell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\release\build_desktop.ps1
 
-# Optional installer version override
-.\scripts\release\build_release.ps1 -Version 1.0.1
+# Same, reusing the existing dashboard build
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\release\build_desktop.ps1 -SkipDashboard
 
-# Personal backend executable, without an Electron installer
+# Personal backend executable, without the desktop app
 .\scripts\release\build_exe.ps1
 ```
 
-`build_installer.ps1` is a convenience entry point for the coordinated release workflow. Scripts resolve the repository location from their own path, so they can also be invoked from another working directory.
+`build_desktop.ps1` needs Rust (stable, MSVC toolchain), Node.js and the project's Python environment (or `-PythonExe` / `AIDEN_PYTHON`). It runs five steps: dashboard build, desktop assets, PyInstaller sidecar, a secret leak audit plus a check that all nine sound effects are bundled, and `tauri build`. The installer lands in `dist/release/Aiden-Setup.exe`. Sound files are not in Git; set `AIDEN_SOUNDS_DIR` when building from a checkout without `sounds/`.
 
-PyInstaller definitions live in [`packaging/`](../../packaging/README.md). Backend output remains in `dist/Aiden`; Electron installer output remains in `overlay/dist`. Generated output is ignored by Git.
+Build Rust with `--release` only. A debug `cargo build` creates a multi-gigabyte `target/debug` folder.
 
-The release workflow copies the blank `.env.example` template into the backend. The personal `build_exe.ps1` workflow can copy your private `.env`; do not redistribute that output without sanitizing it. See [security](../../SECURITY.md).
+PyInstaller definitions live in [`packaging/`](../../packaging/README.md). Generated output is ignored by Git.
+
+The personal `build_exe.ps1` workflow can copy your private `.env`; do not redistribute that output. See [security](../../SECURITY.md).

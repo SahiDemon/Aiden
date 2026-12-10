@@ -64,7 +64,7 @@ class AidenTrayApp:
 
         root = app_root()
         icon_paths = [
-            root / "overlay" / "public" / "icon.png",
+            root / "desktop" / "src-tauri" / "icons" / "icon.png",
             root / "dashboard" / "public" / "icon.png",
             root / "dashboard" / "build" / "icon.png",
         ]

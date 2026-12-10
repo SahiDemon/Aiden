@@ -5,7 +5,7 @@ Work from `main` in a short-lived branch, keep changes focused, and preserve the
 ## Development setup
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dev -IncludeOverlay
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dev
 ```
 
 Use the same environment selected by setup (`.venv`, or an existing `venv`). Keep secrets in `.env` and add configuration options to both `.env.example` and `src/utils/config.py` with documented defaults.
@@ -19,16 +19,13 @@ cd dashboard
 $env:CI = 'true'
 npm run test -- --watchAll=false
 npm run build
-
-cd ../overlay
-npm run build:app
 ```
 
 Run checks relevant to your change. Python tests live in `tests/` and beside modules under `src/`; manual diagnostics live in `scripts/diagnostics` and are excluded from collection. For voice changes, run `.\run_aiden.ps1 -Debug`, check the intended wake engine, microphone capture, follow-ups, playback restoration, and WebSocket state updates. For dashboard changes, check wake status, system context, ESP32 controls, and timers. Describe any hardware checks you could not perform.
 
 ## Code and design
 
-Use Python snake_case, four-space indentation, type hints at module boundaries, and `src.utils.logger.get_logger`. Keep React components functional and place UI logic in the relevant dashboard/overlay tree. Follow [design principles](docs/design.md), favor clear action labels, and retain existing behavior when refactoring.
+Use Python snake_case, four-space indentation, type hints at module boundaries, and `src.utils.logger.get_logger`. Keep React components functional and place UI logic in the relevant `dashboard` or `desktop` tree. Follow [design principles](docs/design.md), favor clear action labels, and retain existing behavior when refactoring.
 
 Avoid committing environments, model binaries, generated builds, audio captures, caches, logs, or vendor executables. Keep lockfiles and templates. Do not remove regression tests solely to make the suite smaller.
 

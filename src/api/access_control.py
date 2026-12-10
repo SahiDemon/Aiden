@@ -2,7 +2,7 @@
 
 Requests reach the API from three places:
 
-* Direct loopback (tray, overlay, local dashboard) - trusted.
+* Direct loopback (tray, desktop app, local dashboard) - trusted.
 * Tailscale (``tailscale serve`` proxies from loopback and adds
   ``Tailscale-User-Login``; the tailnet is already private) - trusted.
 * Cloudflare Tunnel (cloudflared also connects from loopback, but Cloudflare

@@ -1,6 +1,6 @@
 # Architecture
 
-Aiden combines a Windows tray application and asynchronous Python backend with a React dashboard and optional Electron overlay.
+Aiden combines an asynchronous Python backend with a React dashboard and a native Tauri v2 (Rust) desktop app. Running from source, the backend shows its own tray icon; installed, `Aiden.exe` hosts the backend as a sidecar process.
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
     Executor --> Devices[ESP32]
     Assistant --> TTS[Speech response]
     Assistant --> API
-    API --> Overlay[Electron overlay]
+    API --> Desktop[Tauri desktop app: splash, voice overlay, tray]
     Assistant --> Storage[PostgreSQL and Redis]
 ```
 
@@ -55,7 +55,11 @@ Speech activity detection uses the CPU ONNX Silero model when available, with We
 
 PostgreSQL stores conversations, commands, preferences, and scheduled timers. Redis supports conversation context and caches. Required connection strings are checked at startup; outage recovery varies by client and feature.
 
-FastAPI serves `dashboard/build` and exposes the WebSocket endpoint at `/api/v1/ws`. The source overlay connects to `ws://localhost:5000/api/v1/ws`. UI code stays in `dashboard` and `overlay`; generated bundles remain local.
+FastAPI serves `dashboard/build` and exposes the WebSocket endpoint at `/api/v1/ws`. The desktop app's splash and voice overlay connect to the same WebSocket. UI code stays in `dashboard` and `desktop`; generated bundles remain local.
+
+## Desktop app
+
+`desktop/src-tauri` is the Rust shell. It starts `aiden-backend.exe` (built from `packaging/AidenBackend.spec`) with `AIDEN_DATA_DIR=%APPDATA%\Aiden` inside a Windows Job Object, so the backend always exits with the app, and polls `/api/v1/desktop/startup-state` to drive the splash. It owns three WebView2 windows: the dashboard, a transparent splash, and a click-through full-screen voice overlay. `src/utils/paths.py` keeps read-only bundled resources (`resource_path`) apart from writable user data (`data_path`), so installer upgrades never touch `.env`, passkeys, models or logs.
 
 ## Runtime and security boundaries
 

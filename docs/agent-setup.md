@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -CheckOnly
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dev
 ```
 
-This creates the Python environment, installs `requirements.txt` plus the dev tools, downloads the Vosk model, creates `.env` from `.env.example` if missing and builds the dashboard. Add `-IncludeOverlay` for the Electron overlay. For exactly the versions the project was last verified with, afterwards run `.\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints.txt`.
+This creates the Python environment, installs `requirements.txt` plus the dev tools, downloads the Vosk model, creates `.env` from `.env.example` if missing and builds the dashboard. For exactly the versions the project was last verified with, afterwards run `.\.venv\Scripts\python.exe -m pip install -r requirements.txt -c constraints.txt`.
 
 ### The two-environment trap
 

@@ -11,7 +11,8 @@ Keep the conversation going from your desktop or dashboard.
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![React](https://img.shields.io/badge/React-dashboard-149ECA?style=flat-square&logo=react&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688?style=flat-square&logo=fastapi&logoColor=white)
-![Electron](https://img.shields.io/badge/Electron-overlay-47848F?style=flat-square&logo=electron&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri_v2-desktop_app-24C8DB?style=flat-square&logo=tauri&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-shell-000000?style=flat-square&logo=rust&logoColor=white)
 
 **Voice assistant · Desktop automation · Conversations · Media · Smart home**
 
@@ -25,7 +26,7 @@ Keep the conversation going from your desktop or dashboard.
 
 Aiden connects natural conversation to actions on your Windows computer. Speak through your PC microphone, use a hotkey, or type in the dashboard. Aiden interprets the request, runs supported commands, and reports the result.
 
-A local wake-word listener, an AI conversation engine, and a command executor work together behind the scenes. The optional desktop overlay makes listening and replies visible without keeping a browser window open.
+A local wake-word listener, an AI conversation engine, and a command executor work together behind the scenes. The native desktop app (`Aiden.exe`) wraps it all in one window with a tray icon, an animated splash, and a click-through voice overlay that shows listening and live captions without a browser.
 
 | Say something like… | What happens |
 | --- | --- |
@@ -41,7 +42,7 @@ A local wake-word listener, an AI conversation engine, and a command executor wo
 | From your phone: “Shut down the PC.” | Safe requests run; risky ones wait for a fingerprint or face check on your phone before anything happens. |
 | Ask a question, then a follow-up. | Keeps conversational context, listens for your answer when it asks something, and lets you interrupt. |
 
-Behind that: a personalised on-device wake word, a two-pass AI that fetches context only when needed, streaming expressive speech with automatic fallbacks, a tray app and desktop overlay, a React dashboard that works from any device, and a tested command layer that will not run a power action or quit Aiden unless you actually asked for it.
+Behind that: a personalised on-device wake word, a two-pass AI that fetches context only when needed, streaming expressive speech with automatic fallbacks, a native Rust/Tauri desktop app with a voice overlay, a React dashboard that works from any device, and a tested command layer that will not run a power action or quit Aiden unless you actually asked for it.
 
 Examples depend on your configured integrations, available devices, and the information in your request.
 
@@ -51,7 +52,7 @@ Examples depend on your configured integrations, available devices, and the info
 
 **The conversation can continue.** When Aiden asks a question, it can listen for your answer and carry context into the next turn. You can interrupt output and stop an active listen.
 
-**It has a desktop presence.** The tray app, React dashboard, and optional Electron overlay show connection, listening, and response activity. WebSocket updates keep the interfaces in sync.
+**It has a desktop presence.** `Aiden.exe` is a small Rust (Tauri v2) shell that runs the Python backend as a sidecar, shows an animated splash while it boots, keeps a tray icon, and draws a click-through voice overlay with live captions. WebSocket updates keep the desktop app, dashboard and phone in sync.
 
 **Actions can happen later.** Delayed commands and timers have dashboard visibility and cancellation paths. Ask now and have a supported action run after a delay.
 
@@ -84,13 +85,13 @@ flowchart TB
     Execute --> Home[Configured ESP32 devices]
     Execute --> Timers[Delayed actions and timers]
     Core --> Reply[Speech reply and live status]
-    Reply --> UI[Dashboard and desktop overlay]
+    Reply --> UI[Desktop app, voice overlay and dashboard]
     Core <--> Data[PostgreSQL history and Redis context]
 ```
 
 Requests from outside the PC pass an access check first, and risky commands among them wait for your approval before the executor runs them ([remote access](docs/remote-access.md)).
 
-The **assistant** coordinates the conversation. The **AI provider** proposes a structured response and commands. The **executor** runs supported actions and reports their outcomes. The dashboard and overlay display the result.
+The **assistant** coordinates the conversation. The **AI provider** proposes a structured response and commands. The **executor** runs supported actions and reports their outcomes. The desktop app, voice overlay and dashboard display the result.
 
 ### The two-pass system
 
@@ -121,13 +122,21 @@ For example, opening an app may need the installed-app list; closing a vaguely n
 
 ## Get started
 
+### Quickest: install the desktop app
+
+Download `Aiden-Setup.exe` from the [latest release](https://github.com/SahiDemon/Aiden/releases/latest) and run it. It installs per user (no admin prompt) into `%LOCALAPPDATA%\Aiden`, and a first-run wizard asks for your API keys. Your settings, keys and models live in `%APPDATA%\Aiden`, so upgrades never touch them.
+
+### From source
+
+Use this path to develop Aiden or run it from scripts.
+
 ### 1. Install the prerequisites
 
 | Requirement | Purpose |
 | --- | --- |
 | Windows | Desktop controls, tray app, and native media integration |
 | Python 3.10+ | Assistant backend; Python 3.11 is recommended by the installer |
-| Node.js 22.12+ | Dashboard and optional overlay builds |
+| Node.js 22.12+ | Dashboard and desktop app builds |
 | Git | Clone and update the project |
 | A working microphone | PC voice input; typing also works |
 
@@ -143,10 +152,10 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 The installer creates or reuses a Python environment, installs dependencies, downloads the default English Vosk model, creates `.env` if missing, and builds the dashboard. It preserves an existing `.env`.
 
-To include the desktop overlay and development tools:
+To include development tools:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -IncludeOverlay -Dev
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dev
 ```
 
 ### 3. Add your service credentials
@@ -211,7 +220,7 @@ Anything that reaches the API from outside the PC counts as remote: safe request
 Aiden/
 ├── src/                 Assistant, speech, AI, actions, API, media, and tray
 ├── dashboard/           React dashboard
-├── overlay/             Electron + React desktop overlay
+├── desktop/             Tauri v2 (Rust) desktop app: splash, voice overlay, tray
 ├── config/              Shared prompts and configuration assets
 ├── packaging/           Backend executable definitions
 ├── tests/               Backend regression tests
@@ -234,9 +243,9 @@ npm run test -- --watchAll=false
 npm run build
 ```
 
-If setup reused `venv`, substitute it for `.venv`. For a repeatable install, add `-c constraints.txt` to the `pip install` line to use the versions this project was last verified with. GitHub Actions runs the backend and dashboard tests on every pull request. To see where speech latency goes, run `python scripts/diagnostics/latency_report.py --since <date>` ([guide](docs/voice-latency.md)). The overlay has its own [development guide](overlay/README.md).
+If setup reused `venv`, substitute it for `.venv`. For a repeatable install, add `-c constraints.txt` to the `pip install` line to use the versions this project was last verified with. GitHub Actions runs the backend and dashboard tests on every pull request. To see where speech latency goes, run `python scripts/diagnostics/latency_report.py --since <date>` ([guide](docs/voice-latency.md)).
 
-Everyday `install.ps1`, `run_aiden.ps1`, and `stop_aiden.ps1` stay at the root. Build and maintenance tools are grouped in the [script directory](scripts/README.md); the [release guide](scripts/release/README.md) covers executable and installer builds.
+Everyday `install.ps1`, `run_aiden.ps1`, and `stop_aiden.ps1` stay at the root. Build and maintenance tools are grouped in the [script directory](scripts/README.md); the [release guide](scripts/release/README.md) covers the desktop installer build.
 
 Environments, model binaries, logs, caches, and generated builds stay local. Some opt-in diagnostics can change playback or Windows state; keep them separate from automated tests. [Contribution guide →](CONTRIBUTING.md)
 
@@ -266,6 +275,6 @@ Environments, model binaries, logs, caches, and generated builds stay local. Som
 
 **Built around your Windows desktop, connected through conversation.**
 
-`voice-assistant` · `gemini-live` · `windows-automation` · `two-pass-ai` · `react-dashboard` · `electron` · `smart-home`
+`voice-assistant` · `gemini-live` · `windows-automation` · `two-pass-ai` · `react-dashboard` · `tauri` · `rust` · `smart-home`
 
 </div>

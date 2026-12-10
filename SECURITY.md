@@ -20,9 +20,9 @@ Cloudflare account MFA protects the administrative account; Access login protect
 
 - Store secrets only in local `.env` or appropriate environment variables; commit placeholders in `.env.example`.
 - Do not commit tunnel tokens, service-account JSON, personal wake models, transcripts, or diagnostic recordings.
-- `scripts/release/build_release.ps1` writes a blank configuration template into the packaged backend, including reused build output.
+- `scripts/release/build_desktop.ps1` audits the staged desktop bundle and fails on any `.env`, API key pattern, passkey or personal config file, or wake-word model before packaging the installer.
 - `scripts/release/build_exe.ps1` is intended for a personal executable and can copy the local `.env`; do not redistribute it without sanitizing configuration.
-- Review `dist/Aiden`, Electron extra resources, and optional tools before publishing artifacts. Ignoring files in Git does not automatically exclude them from packaging.
+- Review `dist/Aiden`, the staged desktop sidecar, and optional tools before publishing artifacts. Ignoring files in Git does not automatically exclude them from packaging.
 
 ## Data flow
 

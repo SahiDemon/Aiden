@@ -38,4 +38,4 @@ def test_packaging_resolves_sources_and_assets_from_its_location(monkeypatch, tm
         assert Path(source).is_absolute()
         assert Path(source).is_relative_to(root)
         assert destination in {"config", "dashboard/build", "sounds", "vosk_models", "tools"}
-    assert recorded["executable"]["icon"] == [str(root / "overlay" / "public" / "icon.ico")]
+    assert recorded["executable"]["icon"] == [str(root / "desktop" / "src-tauri" / "icons" / "icon.ico")]
