@@ -43,3 +43,22 @@ jobs:
         run: npm run build
         env:
           CI: "true"
+
+  setup-app:
+    # The animated Aiden-Setup.exe in desktop/setup.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/setup
+      - name: Check the window script
+        run: node --check desktop/setup/ui/setup.js
+      - name: Test the setup app
+        run: cargo test --release --locked --manifest-path desktop/setup/Cargo.toml
+      - name: Build the setup app
+        run: cargo build --release --locked --manifest-path desktop/setup/Cargo.toml

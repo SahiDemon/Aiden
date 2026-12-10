@@ -113,5 +113,7 @@ receptionist-data/
 desktop/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
+desktop/setup/target/
+desktop/setup/gen/
 desktop/src-tauri/backend/*
 !desktop/src-tauri/backend/.gitkeep

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Aiden Setup",
+  "mainBinaryName": "Aiden-Setup",
+  "version": "1.0.0",
+  "identifier": "lk.sahiya.aiden.setup",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "setup",
+        "title": "Aiden Setup",
+        "url": "index.html",
+        "width": 600,
+        "height": 440,
+        "resizable": false,
+        "maximizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "center": true,
+        "visible": false,
+        "backgroundColor": [0, 0, 0, 0]
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "../src-tauri/icons/icon.ico",
+      "../src-tauri/icons/icon.png"
+    ]
+  },
+  "plugins": {}
+}

@@ -1,0 +1,527 @@
+:root {
+  --gold: #d3b071;
+  --gold-hi: #ebd096;
+  --gold-lo: #a8854a;
+  --ink: #f0eee6;
+  --muted: #a9a79b;
+  --faint: #6f6e64;
+  --coral: #e8a293;
+  --sage: #9dbf8a;
+  --bg-0: #13150f;
+  --bg-1: #1b1e16;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+  color: var(--ink);
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.setup {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* The card floats in a transparent window; the 20px margin leaves room for its shadow. */
+.card {
+  position: relative;
+  width: calc(100% - 40px);
+  height: calc(100% - 40px);
+  border-radius: 24px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 50% 34%, rgba(211, 176, 113, 0.09), transparent 60%),
+    linear-gradient(180deg, var(--bg-1), var(--bg-0));
+  border: 1px solid rgba(211, 176, 113, 0.16);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.5),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 244, 214, 0.06);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.silk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(90% 70% at 50% 40%, transparent 55%, rgba(8, 9, 6, 0.55));
+}
+
+/* ---- Window chrome ---- */
+.chrome {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 46px;
+  padding: 0 10px 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 5;
+  opacity: 0;
+}
+
+.chrome-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+.chrome-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 10px rgba(211, 176, 113, 0.7);
+}
+
+.chrome-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.icon-btn {
+  width: 30px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.icon-btn svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink);
+}
+
+#btn-close:hover {
+  background: rgba(232, 162, 147, 0.18);
+  color: #ffd9cf;
+}
+
+/* ---- Emblem: spark, ring, orbit and the "a" mark ---- */
+.emblem {
+  position: absolute;
+  left: 50%;
+  top: 64px;
+  width: 168px;
+  height: 168px;
+  margin-left: -84px;
+  display: grid;
+  /* A fixed track: the larger flash and bloom overflow evenly around the centre. */
+  grid-template: 168px / 168px;
+  place-items: center;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.emblem > * {
+  grid-area: 1 / 1;
+}
+
+.spark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff6de;
+  box-shadow: 0 0 12px 4px rgba(255, 238, 196, 0.9), 0 0 36px 10px rgba(211, 176, 113, 0.6);
+  opacity: 0;
+}
+
+.flash {
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 240, 205, 0.55), rgba(211, 176, 113, 0.18) 38%, transparent 68%);
+  opacity: 0;
+}
+
+.bloom {
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  border: 2px solid rgba(235, 208, 150, 0.8);
+  box-shadow: 0 0 30px rgba(235, 208, 150, 0.45), inset 0 0 30px rgba(235, 208, 150, 0.3);
+  opacity: 0;
+}
+
+.orbit {
+  width: 166px;
+  height: 166px;
+  border-radius: 50%;
+  border: 1px dashed rgba(211, 176, 113, 0.2);
+  opacity: 0;
+}
+
+.ring {
+  width: 160px;
+  height: 160px;
+  overflow: visible;
+  opacity: 0;
+  transform: rotate(-90deg);
+}
+
+.ring circle {
+  fill: none;
+  stroke-width: 3;
+}
+
+.ring-track {
+  stroke: rgba(211, 176, 113, 0.12);
+}
+
+.ring-fill {
+  stroke: url(#ring-gold);
+  stroke-linecap: round;
+  stroke-dasharray: 439.82;
+  stroke-dashoffset: 439.82;
+  filter: drop-shadow(0 0 4px rgba(235, 208, 150, 0.55));
+  transition: stroke 500ms ease;
+}
+
+.ring-comet {
+  stroke: rgba(235, 208, 150, 0.55);
+  stroke-linecap: round;
+  stroke-dasharray: 46 393.82;
+  opacity: 0;
+  transition: opacity 400ms ease;
+  transform-origin: 80px 80px;
+}
+
+.setup[data-busy='true'] .ring-comet {
+  opacity: 1;
+}
+
+.mark {
+  position: relative;
+  width: 78px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  border-radius: 28px 28px 9px 28px;
+  background: radial-gradient(circle at 30% 22%, rgba(44, 48, 36, 0.96), rgba(19, 21, 16, 0.98));
+  border: 1.5px solid rgba(211, 176, 113, 0.56);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.55),
+    0 0 28px rgba(211, 176, 113, 0.2),
+    inset 0 1px 0 rgba(255, 245, 220, 0.2);
+  overflow: hidden;
+  opacity: 0;
+  transition: border-color 500ms ease, box-shadow 600ms ease;
+}
+
+.setup[data-stage='done'] .mark {
+  border-color: rgba(240, 214, 160, 0.95);
+  box-shadow:
+    0 16px 42px rgba(0, 0, 0, 0.6),
+    0 0 48px rgba(211, 176, 113, 0.5),
+    inset 0 1px 0 rgba(255, 245, 220, 0.32);
+}
+
+.mark-letter {
+  font-family: 'Sora', 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  font-size: 56px;
+  font-weight: 600;
+  line-height: 1;
+  padding-bottom: 9px;
+  color: #e4c486;
+  text-shadow: 0 2px 18px rgba(211, 176, 113, 0.5);
+}
+
+.mark-sheen {
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 244, 214, 0.3) 50%, transparent 65%);
+  transform: translateX(-130%);
+}
+
+/* ---- Copy ---- */
+.copy {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 254px;
+  text-align: center;
+  z-index: 3;
+  padding: 0 40px;
+}
+
+.title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: #f6f3ea;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+}
+
+.detail {
+  margin: 7px 0 0;
+  min-height: 18px;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+}
+
+.detail em {
+  font-style: normal;
+  color: var(--gold-hi);
+}
+
+/* ---- Step rail ---- */
+.rail {
+  position: absolute;
+  left: 70px;
+  right: 70px;
+  bottom: 34px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 320ms ease, transform 420ms var(--ease-out);
+}
+
+.setup[data-stage='error'] .rail,
+.setup[data-confirm='true'] .rail {
+  opacity: 0 !important;
+  transform: translateY(8px);
+}
+
+.rail-line {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 4px;
+  height: 1px;
+  background: rgba(211, 176, 113, 0.14);
+}
+
+.rail-line i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: linear-gradient(90deg, var(--gold-lo), var(--gold-hi));
+  box-shadow: 0 0 8px rgba(235, 208, 150, 0.6);
+}
+
+.rail-step {
+  position: relative;
+  width: 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rail-step b {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bg-0);
+  border: 1px solid rgba(211, 176, 113, 0.3);
+  transition: background-color 400ms ease, border-color 400ms ease, box-shadow 400ms ease, transform 400ms var(--ease-out);
+}
+
+.rail-step span {
+  position: absolute;
+  top: 17px;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+  transition: color 400ms ease;
+}
+
+.rail-step.is-done b {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.rail-step.is-active b {
+  background: var(--gold-hi);
+  border-color: var(--gold-hi);
+  box-shadow: 0 0 0 4px rgba(211, 176, 113, 0.16), 0 0 14px rgba(235, 208, 150, 0.8);
+  transform: scale(1.15);
+}
+
+.rail-step.is-active span,
+.rail-step.is-done span {
+  color: #d8d4c6;
+}
+
+/* ---- Panels (problem, cancel) ---- */
+.panel {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  width: 420px;
+  margin-left: -210px;
+  padding: 12px 14px 13px;
+  border-radius: 16px;
+  background: rgba(22, 24, 18, 0.94);
+  border: 1px solid rgba(211, 176, 113, 0.2);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  z-index: 6;
+  text-align: center;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.problem {
+  border-color: rgba(232, 162, 147, 0.36);
+}
+
+.panel-text {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #e8ddd2;
+}
+
+.problem .panel-text {
+  color: #f2d3ca;
+}
+
+.panel-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms ease, transform 140ms ease, border-color 160ms ease;
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.btn:active {
+  transform: scale(0.96);
+}
+
+.btn.primary {
+  background: var(--gold);
+  border-color: transparent;
+  color: #171914;
+}
+
+.btn.primary:hover {
+  background: #e3c387;
+}
+
+.btn:focus-visible,
+.icon-btn:focus-visible {
+  outline: 2px solid var(--gold-hi);
+  outline-offset: 2px;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #e8ddd2;
+  background: rgba(22, 24, 18, 0.94);
+  border: 1px solid rgba(211, 176, 113, 0.22);
+  z-index: 6;
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+/* Error: lift the emblem and copy so the problem panel has room */
+.emblem,
+.copy {
+  transition: transform 560ms var(--ease-out);
+}
+
+.setup[data-stage='error'] .emblem {
+  transform: translateY(-26px) scale(0.86);
+}
+
+.setup[data-stage='error'] .copy {
+  transform: translateY(-50px);
+}
+
+/* Error tint */
+.setup[data-stage='error'] .ring-fill {
+  stroke: var(--coral);
+  filter: drop-shadow(0 0 4px rgba(232, 162, 147, 0.5));
+}
+
+.setup[data-stage='error'] .chrome-dot {
+  background: var(--coral);
+  box-shadow: 0 0 10px rgba(232, 162, 147, 0.7);
+}
+
+.setup[data-stage='error'] .mark {
+  border-color: rgba(232, 162, 147, 0.6);
+}
