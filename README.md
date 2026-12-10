@@ -40,6 +40,7 @@ A local wake-word listener, an AI conversation engine, and a command executor wo
 | “Turn on the fan, speed three.” | Controls your ESP32 smart-home device with live state in the dashboard. |
 | Press **Live** and just talk. | A real-time Gemini Live conversation: interrupt it mid-sentence, and it acts on commands while it keeps talking. |
 | From your phone: “Shut down the PC.” | Safe requests run; risky ones wait for a fingerprint or face check on your phone before anything happens. |
+| “Boost my PC.” / “Restore my apps.” | Game Booster closes or suspends background apps and switches the power plan, then puts everything back on request. |
 | Ask a question, then a follow-up. | Keeps conversational context, listens for your answer when it asks something, and lets you interrupt. |
 
 Behind that: a personalised on-device wake word, a two-pass AI that fetches context only when needed, streaming expressive speech with automatic fallbacks, a native Rust/Tauri desktop app with a voice overlay, a React dashboard that works from any device, and a tested command layer that will not run a power action or quit Aiden unless you actually asked for it.
@@ -53,6 +54,10 @@ Examples depend on your configured integrations, available devices, and the info
 **The conversation can continue.** When Aiden asks a question, it can listen for your answer and carry context into the next turn. You can interrupt output and stop an active listen.
 
 **It has a desktop presence.** `Aiden.exe` is a small Rust (Tauri v2) shell that runs the Python backend as a sidecar, shows an animated splash while it boots, keeps a tray icon, and draws a click-through voice overlay with live captions. WebSocket updates keep the desktop app, dashboard and phone in sync.
+
+**It keeps itself up to date.** A few seconds after start (or from the tray's **Check for Updates…**), the desktop app checks GitHub Releases. When a newer signed version exists, an animated update window shows the download, signature check, install and restart, then Aiden reopens on the new version.
+
+**Game Booster frees your PC for gaming.** Boost closes or suspends background apps, trims memory and switches the Windows power plan; **Restore All** always ends the boost and restores the plan, even when an app cannot be put back. Apps that fail to restore are listed with the reason, with **Retry**, **Retry as admin** (one UAC prompt) and Dismiss. Core Windows, security and Aiden processes are protected and never touched.
 
 **Actions can happen later.** Delayed commands and timers have dashboard visibility and cancellation paths. Ask now and have a supported action run after a delay.
 
@@ -124,7 +129,16 @@ For example, opening an app may need the installed-app list; closing a vaguely n
 
 ### Quickest: install the desktop app
 
-Download `Aiden-Setup.exe` from the [latest release](https://github.com/SahiDemon/Aiden/releases/latest) and run it. It installs per user (no admin prompt) into `%LOCALAPPDATA%\Aiden`, and a first-run wizard asks for your API keys. Your settings, keys and models live in `%APPDATA%\Aiden`, so upgrades never touch them.
+Download `Aiden-Setup.exe` from the [latest release](https://github.com/SahiDemon/Aiden/releases/latest) and run it.
+
+- It is a small (a few MB) animated setup app: the Aiden logo ignites, a progress ring follows the real download and install, and Aiden opens when it finishes. There are no wizard pages or Next buttons.
+- It downloads the newest Aiden from GitHub, checks the signature, closes a running Aiden, and installs silently for your user (no admin prompt) into `%LOCALAPPDATA%\Aiden`. If Aiden is already up to date it just opens it.
+- If something goes wrong (no internet, failed signature check, low disk space, failed install) it says so and offers Try again, the log, and a link to the full installer. You can cancel during the download.
+- A first-run wizard asks for your API keys. Your settings, keys and models live in `%APPDATA%\Aiden`, so upgrades never touch them.
+
+**Offline or manual install:** every release also carries the full installer, `Aiden_<version>_x64-setup.exe` (for example `Aiden_2.1.1_x64-setup.exe`). It is the same one-click, per-user install without the download step, and it is what in-app updates use.
+
+Once installed, Aiden updates itself; you do not need to run the setup again.
 
 ### From source
 
@@ -220,7 +234,8 @@ Anything that reaches the API from outside the PC counts as remote: safe request
 Aiden/
 ├── src/                 Assistant, speech, AI, actions, API, media, and tray
 ├── dashboard/           React dashboard
-├── desktop/             Tauri v2 (Rust) desktop app: splash, voice overlay, tray
+├── desktop/             Tauri v2 (Rust) desktop app: splash, voice overlay, tray, updater
+│   └── setup/           Animated Aiden-Setup.exe (small web setup app)
 ├── config/              Shared prompts and configuration assets
 ├── packaging/           Backend executable definitions
 ├── tests/               Backend regression tests
@@ -246,6 +261,8 @@ npm run build
 If setup reused `venv`, substitute it for `.venv`. For a repeatable install, add `-c constraints.txt` to the `pip install` line to use the versions this project was last verified with. GitHub Actions runs the backend and dashboard tests on every pull request. To see where speech latency goes, run `python scripts/diagnostics/latency_report.py --since <date>` ([guide](docs/voice-latency.md)).
 
 Everyday `install.ps1`, `run_aiden.ps1`, and `stop_aiden.ps1` stay at the root. Build and maintenance tools are grouped in the [script directory](scripts/README.md); the [release guide](scripts/release/README.md) covers the desktop installer build.
+
+**Building the installers.** Releases are built by GitHub Actions when a version tag is pushed (see the [release guide](scripts/release/README.md)). Locally, `scripts/release/build_desktop.ps1` builds the desktop app installer and fails if any secret or personal file is in the bundle. Use `--release` for Rust; a debug `cargo build` creates a multi-gigabyte `target/debug` folder. The build scripts keep temp files and the npm, pip and PyInstaller caches off the system drive: they go to `build-cache` at the root of the repo's drive (for example `F:\build-cache`), or to `AIDEN_BUILD_ROOT` when set.
 
 Environments, model binaries, logs, caches, and generated builds stay local. Some opt-in diagnostics can change playback or Windows state; keep them separate from automated tests. [Contribution guide →](CONTRIBUTING.md)
 
