@@ -1,0 +1,144 @@
+name: Release
+
+# Builds the signed Windows installer and publishes it as a GitHub Release.
+# Trigger: push a version tag (git tag v2.1.0 && git push origin v2.1.0),
+# or run it by hand from the Actions tab with an existing tag.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and release, for example v2.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Check the tag matches the app version
+        shell: pwsh
+        run: |
+          $version = (Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:TAG) {
+            throw "Tag $env:TAG does not match the app version $version in tauri.conf.json."
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            dashboard/package-lock.json
+            desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -c constraints.txt
+          python -m pip install pyinstaller pyinstaller-hooks-contrib -c constraints.txt
+          # Pre-fetch the stock openWakeWord models so they ship inside the sidecar.
+          python -c "import openwakeword.utils as u; u.download_models()"
+
+      - name: Fetch sound effects
+        # Sounds are not stored in Git; they live on the build-assets release.
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download build-assets --repo $env:GITHUB_REPOSITORY --pattern sounds.zip --dir $env:RUNNER_TEMP
+          Expand-Archive -Path (Join-Path $env:RUNNER_TEMP "sounds.zip") -DestinationPath . -Force
+          $count = (Get-ChildItem sounds -File).Count
+          if ($count -eq 0) { throw "No sound effects found after extracting sounds.zip." }
+          Write-Host "Fetched $count sound effects."
+
+      - name: Install desktop tooling
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Build, audit and sign the installer
+        # build_desktop.ps1 builds the dashboard, the PyInstaller sidecar, runs the
+        # secret leak audit on the staged bundle, then runs `tauri build`, which signs
+        # the installer for the in-app updater with the key below.
+        shell: pwsh
+        env:
+          AIDEN_PYTHON: ${{ env.pythonLocation }}\python.exe
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          CI: "false"
+        run: ./scripts/release/build_desktop.ps1 -PythonExe "$env:AIDEN_PYTHON"
+
+      - name: Collect release files
+        shell: pwsh
+        run: |
+          $bundle = "desktop/src-tauri/target/release/bundle/nsis"
+          $setup = Get-ChildItem $bundle -Filter "*-setup.exe" | Select-Object -First 1
+          $sig = Get-Item "$($setup.FullName).sig"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item $setup.FullName out/Aiden-Setup.exe
+          Copy-Item $sig.FullName out/Aiden-Setup.exe.sig
+
+          $notes = ""
+          $changelog = Get-Content docs/CHANGELOG.md -Raw
+          $pattern = "(?ms)^## $([regex]::Escape($env:VERSION))\b[^\n]*\n(.*?)(?=^## |\z)"
+          if ($changelog -match $pattern) { $notes = $Matches[1].Trim() }
+          if (-not $notes) { $notes = "Aiden $env:VERSION" }
+          Set-Content -Path out/notes.md -Value $notes -Encoding utf8
+
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Aiden-Setup.exe"
+          $manifest = [ordered]@{
+            version   = $env:VERSION
+            notes     = $notes
+            pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64" = [ordered]@{
+                signature = (Get-Content $sig.FullName -Raw).Trim()
+                url       = $url
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path out/latest.json -Encoding utf8
+
+          $hash = (Get-FileHash out/Aiden-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          Add-Content -Path out/notes.md -Value "`n**Install:** download ``Aiden-Setup.exe`` and run it. It installs per user with no admin prompt and opens Aiden when it's done. Existing installs update themselves from inside the app.`n`nSHA-256: ``$hash``"
+          Get-ChildItem out | Format-Table Name, Length
+
+      - name: Publish the GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @("out/Aiden-Setup.exe", "out/Aiden-Setup.exe.sig", "out/latest.json")
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            gh release create $env:TAG @files --repo $env:GITHUB_REPOSITORY --title "Aiden $env:VERSION" --notes-file out/notes.md --latest --verify-tag
+          }

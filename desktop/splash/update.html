@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Updating Aiden</title>
+    <link rel="stylesheet" href="./update.css" />
+  </head>
+  <body>
+    <main id="update" class="update" data-stage="idle" data-tauri-drag-region>
+      <div class="halo" aria-hidden="true"></div>
+      <canvas id="update-canvas" class="update-canvas" aria-hidden="true"></canvas>
+
+      <section class="card" data-tauri-drag-region>
+        <div class="emblem" aria-hidden="true">
+          <svg class="ring" viewBox="0 0 120 120">
+            <circle class="ring-track" cx="60" cy="60" r="52" />
+            <circle id="ring-progress" class="ring-progress" cx="60" cy="60" r="52" />
+          </svg>
+          <div class="mark"><span>a</span><i class="sheen"></i></div>
+          <svg class="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        </div>
+
+        <div class="copy">
+          <p id="eyebrow" class="eyebrow">Aiden update</p>
+          <h1 id="title" class="title">Checking for updates</h1>
+          <p id="detail" class="detail">One moment…</p>
+        </div>
+
+        <div class="steps" aria-hidden="true">
+          <span class="step" data-step="download">Download</span>
+          <span class="step" data-step="verify">Verify</span>
+          <span class="step" data-step="install">Install</span>
+          <span class="step" data-step="restart">Restart</span>
+        </div>
+
+        <div class="bar" aria-hidden="true"><i id="bar-fill"></i></div>
+
+        <div class="actions">
+          <button id="btn-later" type="button" class="btn ghost">Later</button>
+          <button id="btn-install" type="button" class="btn primary">Update now</button>
+          <button id="btn-close" type="button" class="btn ghost">Close</button>
+        </div>
+      </section>
+    </main>
+    <script src="./update.js"></script>
+  </body>
+</html>

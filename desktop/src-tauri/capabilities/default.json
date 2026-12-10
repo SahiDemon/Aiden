@@ -1,8 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default desktop capabilities for Aiden main and splash windows",
-  "windows": ["main", "splash"],
+  "description": "Default desktop capabilities for the Aiden main, splash and update windows",
+  "windows": [
+    "main",
+    "splash",
+    "updater"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

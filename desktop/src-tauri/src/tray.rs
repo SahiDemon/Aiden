@@ -13,6 +13,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let sep1 = PredefinedMenuItem::separator(app)?;
     let settings_item = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let restart_item = MenuItem::with_id(app, "restart", "Restart Aiden Engine", true, None::<&str>)?;
+    let update_item = MenuItem::with_id(app, "check_updates", "Check for Updates…", true, None::<&str>)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit Aiden", true, None::<&str>)?;
 
@@ -25,6 +26,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             &sep1,
             &settings_item,
             &restart_item,
+            &update_item,
             &sep2,
             &quit_item,
         ],
@@ -105,6 +107,9 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                         emit_backend_origin(&handle);
                     }
                 });
+            }
+            "check_updates" => {
+                tauri::async_runtime::spawn(crate::updater::check(app.clone(), true));
             }
             "quit" => {
                 let backend = app.state::<BackendManager>();

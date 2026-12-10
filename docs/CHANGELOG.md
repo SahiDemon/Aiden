@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.0 — 2026-12-10
+
+**Updates and install**
+- Aiden updates itself. A few seconds after start (or from the tray's **Check for Updates…**), it checks GitHub Releases. When a new version is out, an animated update window shows the download, signature check, install and restart, then Aiden reopens on the new version.
+- One-click installer: run `Aiden-Setup.exe` and it installs straight away. There are no wizard pages or Next buttons. It shows one branded progress window and opens Aiden when it's done.
+- Updates are signed, and the app refuses an installer whose signature doesn't match.
+- Releases are built and published by GitHub Actions when a version tag is pushed.
+
+**Game Booster**
+- Restore All always ends boost and restores the power plan, even when an app can't be put back. Apps a service already reopened count as restored and are never launched twice.
+- Apps that fail to restore are listed with the reason, plus Retry, **Retry as admin** (one UAC prompt) and Dismiss.
+
 ## 2.0.0 — 2026-12-10
 
 Aiden is now a native Windows desktop app. Download `Aiden-Setup.exe`, run it, and it installs per user with no admin prompt.

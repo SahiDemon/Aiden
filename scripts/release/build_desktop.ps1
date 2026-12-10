@@ -142,9 +142,29 @@ Write-Host "[Assets] Verified $($bundledSounds.Count) sound effects bundled in s
 # 5. Build Tauri v2 desktop executable + NSIS installer
 if (-not $SkipTauri) {
     Write-Host "`n[5/5] Building Tauri v2 desktop app & NSIS installer..." -ForegroundColor Cyan
+    # The in-app updater needs a signed installer. CI passes the key in
+    # TAURI_SIGNING_PRIVATE_KEY; locally we look in ~/.tauri, and without a key
+    # the installer is built unsigned (it still installs, it just can't be served
+    # as an auto-update).
+    $tauriArgs = @()
+    if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+        $keyFile = Join-Path $HOME ".tauri\aiden-updater.key"
+        $pwdFile = Join-Path $HOME ".tauri\aiden-updater.password"
+        if (Test-Path $keyFile) {
+            $env:TAURI_SIGNING_PRIVATE_KEY = (Get-Content -LiteralPath $keyFile -Raw).Trim()
+            if (Test-Path $pwdFile) {
+                $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (Get-Content -LiteralPath $pwdFile -Raw).Trim()
+            }
+            Write-Host "[Updater] Signing with the local key in ~/.tauri." -ForegroundColor DarkGray
+        } else {
+            Write-Host "[Updater] No signing key found; building an unsigned installer." -ForegroundColor Yellow
+            $tauriArgs = @("--config", '{"bundle":{"createUpdaterArtifacts":false}}')
+        }
+    }
+
     Push-Location (Join-Path $repoRoot "desktop")
     try {
-        npx tauri build
+        npx tauri build @tauriArgs
         if ($LASTEXITCODE -ne 0) { throw "Tauri build failed." }
     } finally {
         Pop-Location

@@ -250,7 +250,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Aiden AI Assistant API",
     description="API for Aiden voice assistant with context-aware conversations",
-    version="2.0.0",
+    version="2.1.0",
     lifespan=lifespan
 )
 
@@ -304,7 +304,7 @@ async def health_check():
         return {
             "status": "setup_required",
             "app": "Aiden AI Assistant",
-            "version": "2.0.0",
+            "version": "2.1.0",
             "services": {"database": False, "redis": False, "ai": False, "esp32": False},
             "timestamp": datetime.now().isoformat(),
         }
@@ -348,7 +348,7 @@ async def health_check():
     return {
         "status": status,
         "app": "Aiden AI Assistant",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "services": services_health,
         "timestamp": datetime.now().isoformat()
     }
@@ -1115,7 +1115,7 @@ except Exception:
         return {
             "status": "online",
             "app": "Aiden AI Assistant",
-            "version": "2.0.0",
+            "version": "2.1.0",
             "timestamp": datetime.now().isoformat(),
             "note": "Dashboard not built. Run 'npm run build' in dashboard folder."
         }

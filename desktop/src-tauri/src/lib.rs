@@ -1,6 +1,7 @@
 mod settings;
 mod sidecar;
 mod tray;
+mod updater;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -182,6 +183,7 @@ fn desktop_finish_splash(app: AppHandle, setup_required: Option<bool>) {
     if force_open || !minimize_on_startup {
         show_main_window(&app);
     }
+    updater::schedule_startup_check(&app);
 }
 
 #[tauri::command]
@@ -453,7 +455,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(BackendManager::new())
+        .manage(updater::UpdateState::default())
         .manage(AppState {
             settings: Mutex::new(initial_settings.clone()),
             launched_background: AtomicBool::new(launched_background),
@@ -478,6 +482,9 @@ pub fn run() {
             desktop_open_data_dir,
             desktop_open_logs_dir,
             desktop_quit,
+            updater::desktop_update_check,
+            updater::desktop_update_install,
+            updater::desktop_update_later,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -501,6 +508,7 @@ pub fn run() {
                 if !(launched_background || cfg.minimize_to_tray_on_startup) {
                     show_main_window(&handle);
                 }
+                updater::schedule_startup_check(&handle);
             }
 
             if let Some(overlay) = app.get_webview_window("overlay") {
