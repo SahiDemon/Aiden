@@ -267,10 +267,17 @@ class Win32ProcessOps:
             if cwd and Path(cwd).exists():
                 kwargs["cwd"] = cwd
             if sys.platform == "win32":
-                kwargs["creationflags"] = (
+                base_flags = (
                     subprocess.DETACHED_PROCESS
                     | subprocess.CREATE_NEW_PROCESS_GROUP
                 )
+                breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+                kwargs["creationflags"] = base_flags | breakaway
+                try:
+                    subprocess.Popen([exe], **kwargs)
+                    return True
+                except PermissionError:
+                    kwargs["creationflags"] = base_flags
             subprocess.Popen([exe], **kwargs)
             return True
         except Exception as exc:

@@ -44,6 +44,7 @@ logs/
 config.json
 config/passkeys.json
 config/booster_config.json
+config/desktop_settings.json
 
 # Google Cloud / service account credentials — NEVER commit these
 gen-lang-client-*.json
@@ -109,3 +110,10 @@ receptionist-data/
 *.sqlite3-journal
 *.sqlite3-wal
 *.sqlite3-shm
+
+# Tauri v2 desktop build artifacts & staged sidecar
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/backend/*
+!desktop/src-tauri/backend/.gitkeep

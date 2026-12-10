@@ -124,6 +124,50 @@ except Exception as _pg_exc:
     import logging as _logging
     _logging.getLogger(__name__).warning(f"Pygame mixer init at startup failed: {_pg_exc}")
 
+_DEBUG_ARGS = {"--debug", "-debug"}
+_DESKTOP_HOST = False
+_LAUNCH_BACKGROUND = False
+_PARENT_PID: Optional[int] = None
+
+
+def _apply_cli_overrides() -> None:
+    """Apply CLI overrides before config or API server imports."""
+    global _DESKTOP_HOST, _LAUNCH_BACKGROUND, _PARENT_PID
+    remaining = []
+    it = iter(sys.argv)
+    remaining.append(next(it, ""))
+    for arg in it:
+        low = arg.lower()
+        if low in _DEBUG_ARGS:
+            os.environ["APP_DEBUG"] = "true"
+        elif low == "--desktop-host":
+            _DESKTOP_HOST = True
+            os.environ["AIDEN_DESKTOP_HOST"] = "1"
+        elif low == "--background":
+            _LAUNCH_BACKGROUND = True
+        elif low == "--parent-pid":
+            raw_pid = next(it, "")
+            try:
+                _PARENT_PID = int(raw_pid)
+            except ValueError:
+                _PARENT_PID = None
+        elif low.startswith("--parent-pid="):
+            try:
+                _PARENT_PID = int(arg.split("=", 1)[1])
+            except ValueError:
+                _PARENT_PID = None
+        else:
+            remaining.append(arg)
+    sys.argv[:] = remaining
+
+    if _DESKTOP_HOST or getattr(sys, "frozen", False):
+        from src.utils.config import missing_required_config
+        if missing_required_config():
+            os.environ["AIDEN_ALLOW_UNCONFIGURED"] = "1"
+
+
+_apply_cli_overrides()
+
 from src.api.server import start_api_server, stop_api_server
 from src.core.assistant import get_assistant
 from src.core.hotkey_listener import get_hotkey_listener, HotkeyListener
@@ -133,23 +177,16 @@ from src.speech.porcupine_wake import get_porcupine_detector
 from src.speech.openwakeword_wake import OpenWakeWordDetector
 from src.speech.wake_detection import WakeDetection
 from src.tray.tray_app import run_tray_app
-from src.utils.config import get_settings
+from src.utils.config import get_settings, missing_required_config
 from src.utils.logger import get_logger
+from src.utils.paths import data_path, resource_path
+from src.utils.startup_state import (
+    reset_startup_state,
+    set_setup_required,
+    set_startup_stage,
+)
 
 logger = get_logger(__name__)
-
-_DEBUG_ARGS = {"--debug", "-debug"}
-
-
-def _apply_cli_overrides() -> None:
-    """Apply simple CLI overrides before config loads."""
-    for arg in list(sys.argv):
-        if arg.lower() in _DEBUG_ARGS:
-            os.environ["APP_DEBUG"] = "true"
-            sys.argv.remove(arg)
-
-
-_apply_cli_overrides()
 
 assistant: Optional[object] = None
 wake_word_detector: Optional[object] = None
@@ -178,7 +215,7 @@ _AIDEN_INSTANCE_MUTEX_NAME = "Global\\AidenAI_Main_Instance_Mutex"
 def _acquire_single_aiden_instance() -> bool:
     """Return True only for the one process allowed to run Aiden."""
     global _AIDEN_INSTANCE_MUTEX_HANDLE
-    if sys.platform != "win32":
+    if sys.platform != "win32" or os.environ.get("AIDEN_SKIP_INSTANCE_GUARD") == "1":
         return True
 
     try:
@@ -192,10 +229,19 @@ def _acquire_single_aiden_instance() -> bool:
 
         ctypes.set_last_error(0)
         handle = kernel32.CreateMutexW(None, True, _AIDEN_INSTANCE_MUTEX_NAME)
+        err = ctypes.get_last_error()
         if not handle:
-            logger.warning("Could not create the Aiden single-instance guard")
-            return False
-        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            if err == 5:  # ERROR_ACCESS_DENIED — owned by an elevated Aiden instance
+                logger.info("Another (elevated) Aiden instance is already running.")
+                return False
+            # Fall back to session-local mutex if Global\ namespace is restricted.
+            ctypes.set_last_error(0)
+            handle = kernel32.CreateMutexW(None, True, "Local\\AidenAI_Main_Instance_Mutex")
+            err = ctypes.get_last_error()
+            if not handle:
+                logger.warning("Could not create the Aiden single-instance guard (winerr=%s)", err)
+                return False
+        if err == 183:  # ERROR_ALREADY_EXISTS
             kernel32.CloseHandle(handle)
             return False
 
@@ -406,6 +452,34 @@ def handle_stop_listening():
         logger.error(f"Error handling stop-listening hotkey: {e}", exc_info=True)
 
 
+def _start_parent_watchdog(parent_pid: int, loop: asyncio.AbstractEventLoop) -> None:
+    """Exit cleanly if the hosting Tauri desktop process terminates unexpectedly."""
+    if sys.platform != "win32" or parent_pid <= 0:
+        return
+
+    def _watch() -> None:
+        try:
+            import ctypes
+            SYNCHRONIZE = 0x00100000
+            INFINITE = 0xFFFFFFFF
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel32.OpenProcess(SYNCHRONIZE, False, parent_pid)
+            if not handle:
+                return
+            try:
+                kernel32.WaitForSingleObject(handle, INFINITE)
+            finally:
+                kernel32.CloseHandle(handle)
+            if not shutdown_event.is_set():
+                logger.info("Desktop host process (PID %s) exited; shutting down backend.", parent_pid)
+                shutdown_event.set()
+                loop.call_soon_threadsafe(loop.stop)
+        except Exception as exc:
+            logger.debug("Parent PID watchdog error: %s", exc)
+
+    threading.Thread(target=_watch, name="parent-pid-watchdog", daemon=True).start()
+
+
 async def initialize_services():
     """Initialize all Aiden services"""
     global assistant, wake_word_detector, wake_word_manager, hotkey_listener, toggle_hotkey_listener, stop_listening_hotkey_listener, api_server_task, overlay_launcher, ups_monitor, media_idle_monitor, cloudflare_tunnel_process, main_loop, voice_pipeline_ready
@@ -413,6 +487,7 @@ async def initialize_services():
     # Store the main event loop for thread-safe async calls
     main_loop = asyncio.get_running_loop()
     logger.info(f"Main event loop set: {main_loop}")
+    reset_startup_state(desktop_host=_DESKTOP_HOST)
     
     try:
         logger.info("=" * 70)
@@ -423,7 +498,36 @@ async def initialize_services():
         _set_normal_priority()
         
         settings = get_settings()
-        
+
+        # Bind HTTP/WebSocket before slow DB/Redis/audio init so the transparent splash
+        # connects immediately and receives every live boot stage + greeting sync.
+        logger.info(f"Starting API server on {settings.api.host}:{settings.api.port}...")
+        from src.api.server import (
+            broadcast_update,
+            init_api_services,
+            set_main_owns_lifecycle,
+            set_voice_activation_callback,
+        )
+        set_voice_activation_callback(handle_activation)
+        set_main_owns_lifecycle(True)
+        from src.utils.websocket_broadcast import set_broadcast_callback
+        set_broadcast_callback(broadcast_update)
+        from src.api.desktop_routes import set_shutdown_callback
+        set_shutdown_callback(lambda: (shutdown_event.set(), main_loop.call_soon_threadsafe(main_loop.stop)))
+
+        api_server_task = asyncio.create_task(start_api_server())
+        await api_server_task
+
+        if os.environ.get("AIDEN_ALLOW_UNCONFIGURED") == "1":
+            missing = missing_required_config()
+            logger.info("First-run setup required (missing: %s). Serving onboarding wizard.", ", ".join(missing))
+            await set_setup_required(missing)
+            return True
+
+        await set_startup_stage("services", "Connecting services & settings…", 26)
+        await init_api_services()
+        settings = get_settings()
+
         # 1. Pre-cache system context (apps & processes) in background
         logger.info("Pre-caching system context (installed apps & processes)...")
         try:
@@ -438,6 +542,7 @@ async def initialize_services():
         # 2. Initialize assistant
         logger.info("Initializing assistant...")
         assistant = await get_assistant()
+        await set_startup_stage("services", "Warming voice & audio pipeline…", 50)
 
         # Build the latency-sensitive voice path before enabling wake-word
         # detection. This removes first-activation initialization work and
@@ -462,22 +567,6 @@ async def initialize_services():
         # open alongside the wake detector for hours makes the first STT read
         # after idle unreliable on some Windows USB microphones.
         await asyncio.to_thread(assistant.stt.close)
-        
-        # 3. Start API server
-        logger.info(f"Starting API server on {settings.api.host}:{settings.api.port}...")
-        
-        from src.api.server import set_voice_activation_callback, broadcast_update
-        set_voice_activation_callback(handle_activation)
-        logger.info("Voice activation callback set for API server")
-        
-        from src.utils.websocket_broadcast import set_broadcast_callback
-        set_broadcast_callback(broadcast_update)
-        logger.info("WebSocket broadcast callback set")
-        
-        api_server_task = asyncio.create_task(start_api_server())
-        # Reduced from 1 s → 0.3 s: the API server starts asynchronously
-        # and is typically ready in ~100ms.
-        await asyncio.sleep(0.3)
 
         # Auto-start the configured Cloudflare Tunnel when the local binary is available.
         try:
@@ -485,11 +574,13 @@ async def initialize_services():
             import subprocess
 
             cf_token = settings.app.cloudflare_tunnel_token
-            app_root = Path(__file__).resolve().parent.parent
-            bundled_cloudflared = app_root / "tools" / "bin" / "cloudflared.exe"
+            user_cloudflared = data_path("tools", "bin", "cloudflared.exe")
+            bundled_cloudflared = resource_path("tools", "bin", "cloudflared.exe")
             installed_cloudflared = shutil.which("cloudflared")
             cloudflared_path = (
-                bundled_cloudflared
+                user_cloudflared
+                if user_cloudflared.exists()
+                else bundled_cloudflared
                 if bundled_cloudflared.exists()
                 else Path(installed_cloudflared)
                 if installed_cloudflared
@@ -517,7 +608,7 @@ async def initialize_services():
                     )
                 else:
                     metrics_port = _pick_cloudflare_metrics_port(metrics_port)
-                    log_path = Path(project_root) / "logs" / "cloudflared.log"
+                    log_path = data_path("logs", "cloudflared.log")
                     log_path.parent.mkdir(parents=True, exist_ok=True)
                     logger.info("Starting the configured Cloudflare Tunnel")
                     creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -563,6 +654,7 @@ async def initialize_services():
         logger.info("LLM client pre-warm scheduled in background")
         
         # 3. Initialize wake word detector
+        await set_startup_stage("wake_word", "Arming wake word & hotkeys…", 72)
         logger.info("Initializing wake word detector...")
         
         def _fallback_to_vosk(error=None):
@@ -637,6 +729,8 @@ async def initialize_services():
         # 3.5. Initialize wake word manager
         logger.info("Initializing wake word manager...")
         wake_word_manager = get_wake_word_manager(wake_word_detector)
+        from src.api.desktop_routes import set_wake_word_toggle_callback
+        set_wake_word_toggle_callback(wake_word_manager.toggle)
         
         # 3.6. Inject wake word manager into command executor for voice control
         from src.execution.command_executor import get_command_executor
@@ -668,9 +762,9 @@ async def initialize_services():
         stop_listening_hotkey_listener.start()
         logger.info(f"✅ Stop-listening hotkey: {stop_listening_hotkey_listener.hotkey_combo['str']}")
         
-        # 5. Start overlay (if built)
-        if os.getenv("AIDEN_EMBEDDED_OVERLAY") == "1":
-            logger.info("Overlay is embedded in the installer; skipping auto-launch.")
+        # 5. Start overlay (if built and not hosted inside Tauri desktop shell)
+        if _DESKTOP_HOST or os.getenv("AIDEN_EMBEDDED_OVERLAY") == "1":
+            logger.info("Desktop host active; skipping separate Electron overlay launch.")
         else:
             logger.info("Starting overlay...")
             try:
@@ -731,8 +825,9 @@ async def initialize_services():
         except Exception as e:
             logger.warning(f"Could not start Game Watcher: {e}")
         
-        # 6. Greet user
+        # 6. Greet user (broadcasts startup_greeting speaking/done for splash sync)
         await assistant.greet_user()
+        await set_startup_stage("ready", "Ready", 100, ready=True)
         
         logger.info("=" * 70)
         logger.info("AIDEN IS READY!")
@@ -750,6 +845,11 @@ async def initialize_services():
         
     except Exception as e:
         logger.error(f"Failed to initialize services: {e}", exc_info=True)
+        try:
+            await set_startup_stage("error", "Startup encountered an error", 100, ready=False, error=str(e))
+            await asyncio.sleep(0.2)
+        except Exception:
+            pass
         return False
 
 
@@ -855,28 +955,31 @@ def main():
             logger.error("Failed to start Aiden")
             return 1
         
-        # Start tray app (blocks until exit)
-        def on_tray_exit():
-            """Called when user exits from tray"""
-            shutdown_event.set()
-            loop.call_soon_threadsafe(loop.stop)
+        if _DESKTOP_HOST:
+            if _PARENT_PID:
+                _start_parent_watchdog(_PARENT_PID, loop)
+            logger.info("Aiden backend running in desktop-host mode.")
+        else:
+            # Start tray app (blocks until exit)
+            def on_tray_exit():
+                """Called when user exits from tray"""
+                shutdown_event.set()
+                loop.call_soon_threadsafe(loop.stop)
 
-        def on_tray_restart():
-            """Called when user requests restart from tray."""
-            restart_event.set()
-            shutdown_event.set()
-            loop.call_soon_threadsafe(loop.stop)
-        
-        # Run tray in separate thread with wake_word_manager and event loop
-        tray_thread = threading.Thread(
-            target=run_tray_app, 
-            args=(on_tray_exit, wake_word_manager, loop, on_tray_restart), 
-            daemon=True
-        )
-        tray_thread.start()
-        
-        # Keep event loop running in the background
-        logger.info("Aiden is running. Press Ctrl+C or use tray to exit.")
+            def on_tray_restart():
+                """Called when user requests restart from tray."""
+                restart_event.set()
+                shutdown_event.set()
+                loop.call_soon_threadsafe(loop.stop)
+            
+            # Run tray in separate thread with wake_word_manager and event loop
+            tray_thread = threading.Thread(
+                target=run_tray_app, 
+                args=(on_tray_exit, wake_word_manager, loop, on_tray_restart), 
+                daemon=True
+            )
+            tray_thread.start()
+            logger.info("Aiden is running. Press Ctrl+C or use tray to exit.")
         
         # Run the event loop until stopped
         try:

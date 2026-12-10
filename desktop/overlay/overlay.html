@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aiden Voice Overlay</title>
+    <link rel="stylesheet" href="./overlay.css" />
+  </head>
+  <body>
+    <div id="overlay-root" class="app-container">
+      <div id="presence" class="assistant-presence state-listening" aria-hidden="true">
+        <div class="screen-aura" aria-hidden="true">
+          <div class="aura-rim"></div>
+          <div class="aura-edge edge-top"></div>
+          <div class="aura-edge edge-bottom"></div>
+          <div class="aura-edge edge-left"></div>
+          <div class="aura-edge edge-right"></div>
+          <div class="aura-corner corner-tl"></div>
+          <div class="aura-corner corner-tr"></div>
+          <div class="aura-corner corner-bl"></div>
+          <div class="aura-corner corner-br"></div>
+        </div>
+        <div class="capsule-position">
+          <div id="voice-capsule" class="voice-capsule state-listening" role="status" aria-live="polite">
+            <div class="voice-emblem" aria-hidden="true">a</div>
+            <div class="voice-copy">
+              <div class="voice-heading">
+                <span>Aiden</span>
+                <span class="voice-state"><i></i><span id="state-label">Listening</span></span>
+              </div>
+              <p id="voice-text" class="voice-prompt">Go ahead. I’m here.</p>
+            </div>
+            <div class="voice-wave" aria-hidden="true">
+              <i style="animation-delay: 0s"></i>
+              <i style="animation-delay: -0.13s"></i>
+              <i style="animation-delay: -0.26s"></i>
+              <i style="animation-delay: -0.39s"></i>
+              <i style="animation-delay: -0.52s"></i>
+              <i style="animation-delay: -0.65s"></i>
+              <i style="animation-delay: -0.78s"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="./overlay.js"></script>
+  </body>
+</html>

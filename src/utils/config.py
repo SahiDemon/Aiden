@@ -7,31 +7,21 @@ overrides managed by the settings service. Runtime components can call
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from copy import deepcopy
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.utils.paths import user_data_dir
+
 
 def _resolve_env_file() -> str:
-    """Return the absolute path to the .env file.
-
-    When running as a PyInstaller frozen EXE the CWD is wherever the user
-    launched the process from (e.g. Desktop, Start Menu shortcut).  We
-    therefore resolve .env relative to the EXE's own directory so that
-    the correct .env is always loaded regardless of the CWD.
-
-    When running from source the .env sits in the project root, which is
-    two levels above this file (src/utils/config.py → src/ → project root).
-    """
-    if getattr(sys, "frozen", False):
-        # PyInstaller EXE: .env is next to the EXE
-        return str(Path(sys.executable).parent / ".env")
-    # Development: project root
-    return str(Path(__file__).resolve().parents[2] / ".env")
+    """Return the absolute path to the .env file in user_data_dir()."""
+    return str(user_data_dir() / ".env")
 
 
 _ENV_FILE = _resolve_env_file()
@@ -442,6 +432,12 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_settings(self) -> "Settings":
         provider = self.app.llm_provider
+        if provider not in {"gemini", "groq", "ollama"}:
+            raise ValueError(f"Invalid llm provider: {provider}")
+
+        if os.environ.get("AIDEN_ALLOW_UNCONFIGURED") == "1":
+            return self
+
         if provider == "gemini":
             if not any(
                 [self.gemini.api_key, self.gemini.api_key_1, self.gemini.api_key_2, self.gemini.api_key_3]
@@ -453,8 +449,6 @@ class Settings(BaseSettings):
         elif provider == "ollama":
             if not self.ollama.base_url:
                 raise ValueError("OLLAMA_BASE_URL must be configured.")
-        else:
-            raise ValueError(f"Invalid llm provider: {provider}")
 
         if self.speech.tts_provider == "gemini" and not any(
             [self.gemini.api_key, self.gemini.api_key_1, self.gemini.api_key_2, self.gemini.api_key_3]
@@ -469,6 +463,34 @@ class Settings(BaseSettings):
         if not self.redis.url:
             raise ValueError("REDIS_URL must be configured.")
         return self
+
+
+def missing_required_config() -> List[str]:
+    """Return a list of missing required configuration keys without crashing."""
+    env_file = _resolve_env_file()
+    app_cfg = AppConfig(_env_file=env_file)
+    gemini_cfg = GeminiConfig(_env_file=env_file)
+    groq_cfg = GroqConfig(_env_file=env_file)
+    ollama_cfg = OllamaConfig(_env_file=env_file)
+    db_cfg = DatabaseConfig(_env_file=env_file)
+    redis_cfg = RedisConfig(_env_file=env_file)
+
+    missing: List[str] = []
+    provider = app_cfg.llm_provider
+    if provider == "gemini":
+        if not any([gemini_cfg.api_key, gemini_cfg.api_key_1, gemini_cfg.api_key_2, gemini_cfg.api_key_3]):
+            missing.append("GEMINI_API_KEY")
+    elif provider == "groq":
+        if not groq_cfg.api_key:
+            missing.append("GROQ_API_KEY")
+    elif provider == "ollama":
+        if not ollama_cfg.base_url:
+            missing.append("OLLAMA_BASE_URL")
+    if not db_cfg.database_url:
+        missing.append("NEON_DATABASE_URL")
+    if not redis_cfg.url:
+        missing.append("REDIS_URL")
+    return missing
 
 
 settings: Optional[Settings] = None
@@ -489,7 +511,26 @@ def clear_settings_overrides() -> None:
 
 
 def _build_settings() -> Settings:
-    base = Settings()
+    env_file = _resolve_env_file()
+    if env_file != _ENV_FILE:
+        base = Settings(
+            _env_file=env_file,
+            gemini=GeminiConfig(_env_file=env_file),
+            groq=GroqConfig(_env_file=env_file),
+            ollama=OllamaConfig(_env_file=env_file),
+            database=DatabaseConfig(_env_file=env_file),
+            redis=RedisConfig(_env_file=env_file),
+            app=AppConfig(_env_file=env_file),
+            api=APIConfig(_env_file=env_file),
+            esp32=ESP32Config(_env_file=env_file),
+            speech=SpeechConfig(_env_file=env_file),
+            cache=CacheConfig(_env_file=env_file),
+            spotify=SpotifyConfig(_env_file=env_file),
+            ups=UPSConfig(_env_file=env_file),
+            live=LiveConfig(_env_file=env_file),
+        )
+    else:
+        base = Settings()
     if not settings_overrides:
         return base
     merged = _deep_merge(base.model_dump(), settings_overrides)

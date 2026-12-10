@@ -869,9 +869,9 @@ class AidenAssistant:
                 wake_detection,
             )
             if captured_command:
-                # Audio is already complete, so this is a confirmation rather than
-                # a speak-now cue. Do not publish a misleading listening state.
-                await self._play_continuous_command_confirmation()
+                # Command audio was already captured continuously with the wake phrase —
+                # skip the "speak now" activation beep and switch the overlay straight to Thinking.
+                await broadcast_voice_status("processing", speaking=False, active=True, source=source)
             else:
                 # Refresh the USB capture stream *before* the cue. A stream that
                 # has been idle for a long time can appear open yet return silence.
@@ -1561,17 +1561,23 @@ class AidenAssistant:
             return response_text
 
     async def greet_user(self):
-        """Greet the user on startup"""
+        """Greet the user on startup and synchronize splash speech state."""
+        from src.utils.desktop_settings import load_desktop_settings
+        from src.utils.startup_state import set_startup_greeting
+
+        greeting = startup_greeting(self.user_name)
+        logger.info(f"GREETING: {greeting}")
+
+        await set_startup_greeting("speaking", greeting)
         try:
-            greeting = startup_greeting(self.user_name)
-            logger.info(f"GREETING: {greeting}")
-            
-            await self.tts.play_sound("startup")
-            
+            desktop_cfg = load_desktop_settings()
+            if desktop_cfg.get("start_sound_enabled", True):
+                await self.tts.play_sound("startup")
             await self.tts.speak(expressionize(greeting, "greeting"))
-            
         except Exception as e:
             logger.error(f"Error greeting user: {e}")
+        finally:
+            await set_startup_greeting("done", greeting)
 
 
     def _no_context_needed(self, user_text: str, context: dict) -> bool:

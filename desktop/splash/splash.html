@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aiden</title>
+    <link rel="stylesheet" href="./splash.css" />
+  </head>
+  <body>
+    <main id="splash-stage" class="splash-stage" data-state="booting" data-tauri-drag-region>
+      <div class="splash-scene" data-tauri-drag-region>
+        <!-- Soft feathered ambient halo (no hard edge or box) -->
+        <div class="splash-glow" aria-hidden="true"></div>
+
+        <!-- 60fps silk wave ribbons + floating gold dust motes -->
+        <canvas id="splash-canvas" class="splash-canvas" aria-hidden="true"></canvas>
+
+        <!-- Center floating Aiden 'a' monogram + expanding orbital rings -->
+        <div class="emblem-cluster" aria-hidden="true">
+          <div class="orbit-ring ring-outer"></div>
+          <div class="orbit-ring ring-inner"></div>
+          <div class="emblem-mark">
+            <span class="emblem-letter">a</span>
+            <span class="emblem-sheen"></span>
+          </div>
+        </div>
+
+        <!-- Minimalist wordmark & understated micro-status (no spoken text clutter) -->
+        <div class="brand-reveal">
+          <div class="brand-wordmark">aiden</div>
+          <div class="brand-status">
+            <i class="status-dot" aria-hidden="true"></i>
+            <span id="splash-status">Starting</span>
+          </div>
+        </div>
+
+        <!-- Only revealed if startup hits a real error -->
+        <div id="splash-actions" class="splash-actions" hidden>
+          <p id="splash-error-text" class="splash-error-text"></p>
+          <div class="splash-action-row">
+            <button id="btn-retry" type="button" class="splash-btn primary">Retry</button>
+            <button id="btn-open-now" type="button" class="splash-btn">Open anyway</button>
+          </div>
+        </div>
+      </div>
+    </main>
+    <script src="./splash.js"></script>
+  </body>
+</html>
