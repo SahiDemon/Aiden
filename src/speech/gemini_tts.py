@@ -99,6 +99,8 @@ async def iter_pcm_from_sse(lines: AsyncIterator[str]) -> AsyncIterator[bytes]:
 
 
 def pcm_to_wav(pcm: bytes, sample_rate: int = PCM_SAMPLE_RATE) -> bytes:
+    if pcm[:4] == b"RIFF":
+        return pcm
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav:
         wav.setnchannels(1)
@@ -188,9 +190,13 @@ class GeminiTTSClient:
         GeminiTTSClient._EXHAUSTED[model] = time.time() + self.QUOTA_COOLDOWN_SECONDS
 
     # -- request building --------------------------------------------------
-    def _body(self, text: str) -> Dict:
+    def _body(self, text: str, style: Optional[str] = None) -> Dict:
+        part: Dict = {"text": text}
+        clean_style = (style or "").strip()
+        if clean_style:
+            part["speechMetadata"] = {"style": clean_style}
         return {
-            "contents": [{"parts": [{"text": text}]}],
+            "contents": [{"role": "user", "parts": [part]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}},
@@ -218,14 +224,19 @@ class GeminiTTSClient:
         return self._http
 
     # -- streaming ---------------------------------------------------------
-    async def stream_pcm(self, text: str) -> AsyncIterator[bytes]:
+    async def stream_pcm(self, text: str, style: Optional[str] = None) -> AsyncIterator[bytes]:
         """Yield PCM chunks as they arrive; falls back to the next model when a daily quota is spent."""
         models = self._usable_models()
         yielded_any = False
         for index, model in enumerate(models):
             self.model = model
             try:
-                async for chunk in self._stream_pcm_one_model(text):
+                stream_iter = (
+                    self._stream_pcm_one_model(text, style=style)
+                    if style
+                    else self._stream_pcm_one_model(text)
+                )
+                async for chunk in stream_iter:
                     yielded_any = True
                     yield chunk
                 return
@@ -238,7 +249,7 @@ class GeminiTTSClient:
                     self._mark_exhausted(model)
                 raise
 
-    async def _stream_pcm_one_model(self, text: str) -> AsyncIterator[bytes]:
+    async def _stream_pcm_one_model(self, text: str, style: Optional[str] = None) -> AsyncIterator[bytes]:
         """Yield PCM chunks as they arrive. Rotates keys until one works."""
         attempts = len(self.api_keys)
         for attempt in range(attempts):
@@ -246,7 +257,7 @@ class GeminiTTSClient:
             try:
                 async with self._client().stream(
                     "POST", self._url("streamGenerateContent", sse=True),
-                    headers=self._headers(), json=self._body(text),
+                    headers=self._headers(), json=self._body(text, style=style),
                 ) as response:
                     if response.status_code != 200:
                         body = (await response.aread()).decode("utf-8", errors="replace")
@@ -263,12 +274,14 @@ class GeminiTTSClient:
                     continue
                 raise
 
-    async def generate_pcm(self, text: str) -> bytes:
+    async def generate_pcm(self, text: str, style: Optional[str] = None) -> bytes:
         """Non-streaming ``generateContent``: whole PCM at once (fallback / web), with model fallback."""
         models = self._usable_models()
         for index, model in enumerate(models):
             self.model = model
             try:
+                if style:
+                    return await self._generate_pcm_one_model(text, style=style)
                 return await self._generate_pcm_one_model(text)
             except GeminiTTSHTTPError as exc:
                 if exc.status == 429:
@@ -279,12 +292,12 @@ class GeminiTTSClient:
                 raise
         raise GeminiTTSError("Gemini TTS failed with every model")
 
-    async def _generate_pcm_one_model(self, text: str) -> bytes:
+    async def _generate_pcm_one_model(self, text: str, style: Optional[str] = None) -> bytes:
         attempts = len(self.api_keys)
         for attempt in range(attempts):
             try:
                 response = await self._client().post(
-                    self._url("generateContent"), headers=self._headers(), json=self._body(text),
+                    self._url("generateContent"), headers=self._headers(), json=self._body(text, style=style),
                 )
                 if response.status_code != 200:
                     raise GeminiTTSHTTPError(response.status_code, response.text)
@@ -311,11 +324,13 @@ class GeminiSpeechStream:
         client: GeminiTTSClient,
         text: str,
         *,
+        style: Optional[str] = None,
         generation: int = 0,
         on_complete: Optional[Callable[[bytes], Awaitable[None]]] = None,
     ):
         self.client = client
         self.text = text
+        self.style = style
         self.generation = generation
         self.on_complete = on_complete
         self.pcm = bytearray()
@@ -340,7 +355,12 @@ class GeminiSpeechStream:
     async def _run(self) -> None:
         try:
             try:
-                async for chunk in self.client.stream_pcm(self.text):
+                stream_iter = (
+                    self.client.stream_pcm(self.text, style=self.style)
+                    if self.style
+                    else self.client.stream_pcm(self.text)
+                )
+                async for chunk in stream_iter:
                     if self.first_chunk_at is None:
                         self.first_chunk_at = time.perf_counter()
                     self.pcm.extend(chunk)
@@ -352,7 +372,11 @@ class GeminiSpeechStream:
                     raise
                 # Stream produced nothing usable: try the non-streaming call once.
                 logger.warning("Gemini TTS stream gave no audio; trying non-streaming generateContent")
-                chunk = await self.client.generate_pcm(self.text)
+                chunk = (
+                    await self.client.generate_pcm(self.text, style=self.style)
+                    if self.style
+                    else await self.client.generate_pcm(self.text)
+                )
                 self.first_chunk_at = time.perf_counter()
                 self.pcm.extend(chunk)
                 self._queue.put_nowait(chunk)
