@@ -30,8 +30,15 @@ class FakeProc:
         self.terminated = False
         self.killed = False
 
+    def name(self):
+        return self.info["name"]
+
+    def status(self):
+        return "stopped" if self.suspended and not self.resumed else "running"
+
     def suspend(self):
         self.suspended = True
+        self.resumed = False
 
     def resume(self):
         self.resumed = True
@@ -73,9 +80,26 @@ class FakeWin32(Win32ProcessOps):
         self.service_calls.append((service_name, action))
         return True
 
+    launch_result = (True, "ok")
+    elevated_result = (True, "ok")
+    elevated = False
+
     def launch_detached(self, exe, cwd=None):
+        return self.launch_app(exe, cwd)[0]
+
+    def launch_app(self, exe, cwd=None, allow_elevation_prompt=False):
         self.launched.append((exe, cwd))
-        return True
+        return self.launch_result
+
+    def is_elevated(self):
+        return self.elevated
+
+    def run_elevated_powershell(self, script, timeout_seconds=90.0):
+        self.elevated_scripts = getattr(self, "elevated_scripts", []) + [script]
+        hook = getattr(self, "on_elevated", None)
+        if hook:
+            hook(script)
+        return self.elevated_result
 
 
 def _make_booster(tmp_path):
@@ -156,7 +180,7 @@ async def test_grouping_close_super_sleep_eco_and_restore(tmp_path, monkeypatch)
     assert reloaded.get_status()["active"] is True
 
     restore_res = await reloaded.restore()
-    assert restore_res["success"] is True
+    assert restore_res["success"] is True, restore_res["failed"]
     assert procs[201].resumed is True
     assert (301, False) in win32.eco_calls
     # Chrome had 2 PIDs but must only be relaunched ONCE.
@@ -260,3 +284,239 @@ async def test_game_watcher_launch_confirm_and_exit_grace(tmp_path, monkeypatch)
 
     await watcher.poll_once(now=211.0)
     restore_mock.assert_awaited_once()
+
+
+def _patch_env(monkeypatch, booster, procs):
+    """Wire psutil to a mutable fake process table (pids removed from `procs` count as exited)."""
+    import psutil
+
+    def _process(pid):
+        if pid not in procs:
+            raise psutil.NoSuchProcess(pid)
+        return procs[pid]
+
+    monkeypatch.setattr("psutil.process_iter", lambda attrs=None: list(procs.values()))
+    monkeypatch.setattr("psutil.Process", _process)
+    monkeypatch.setattr("psutil.pid_exists", lambda pid: pid in procs)
+    monkeypatch.setattr(booster, "_self_protected_pids", lambda: set())
+    monkeypatch.setattr(booster, "_is_on_battery", lambda: False)
+    monkeypatch.setattr("src.execution.game_booster.broadcast_message", AsyncMock())
+
+
+def _closed_session(booster, key="mousewithoutborders.exe", pids=(17696, 18060), exe=r"C:\MWB\MouseWithoutBorders.exe"):
+    booster._session_state["active_session"] = {
+        "id": "s1", "profile_id": "gaming", "profile_name": "Gaming Boost", "trigger": "manual",
+        "trigger_name": None, "started_at": "2026-12-09T22:25:58+05:30", "ram_freed_mb": 125.2,
+        "previous_power_plan": {"guid": "1ffdf419-guid", "name": "Ultimate Performance"},
+        "active_power_plan": "Ultimate Performance",
+        "apps": [{
+            "key": key, "name": "MouseWithoutBorders.exe", "display_name": "MouseWithoutBorders",
+            "exe": exe, "cwd": r"C:\WINDOWS\system32", "action": "closed", "pids": list(pids),
+            "memory_mb": 125.2, "restored": False,
+        }],
+    }
+
+
+@pytest.mark.asyncio
+async def test_restore_clears_app_respawned_by_service_and_ends_boost(tmp_path, monkeypatch):
+    """The reported bug: a service restarted the closed app, relaunch failed, boost stayed stuck."""
+    booster, sys_ctrl, win32 = _make_booster(tmp_path)
+    procs = {11248: FakeProc(11248, "MouseWithoutBorders.exe", 60.0)}  # new PID from the service
+    _patch_env(monkeypatch, booster, procs)
+    _closed_session(booster)
+    win32.launch_result = (False, "elevation_required")
+
+    res = await booster.restore()
+
+    assert win32.launched == []  # never tries to start a second copy
+    assert res["success"] is True
+    assert res["boost_ended"] is True
+    sys_ctrl.set_power_plan_by_guid.assert_awaited_once_with("1ffdf419-guid")
+    status = booster.get_status()
+    assert status["active"] is False
+    assert status["pending_restore"] == []
+    assert "Boost mode is off" in res["message"]
+
+
+@pytest.mark.asyncio
+async def test_failed_relaunch_still_ends_boost_and_is_kept_for_admin_retry(tmp_path, monkeypatch):
+    booster, sys_ctrl, win32 = _make_booster(tmp_path)
+    procs = {}
+    _patch_env(monkeypatch, booster, procs)
+    exe = tmp_path / "MouseWithoutBorders.exe"
+    exe.write_bytes(b"MZ")
+    _closed_session(booster, exe=str(exe))
+    win32.launch_result = (False, "elevation_required")
+
+    res = await booster.restore()
+
+    assert res["success"] is False
+    assert res["boost_ended"] is True
+    assert res["failed"][0]["needs_admin"] is True
+    assert "MouseWithoutBorders" in res["message"] and "Administrator" in res["message"]
+    sys_ctrl.set_power_plan_by_guid.assert_awaited_once()
+    status = booster.get_status()
+    assert status["active"] is False
+    assert [p["key"] for p in status["pending_restore"]] == ["mousewithoutborders.exe"]
+
+    # Survives a restart (crash-safe), then Retry as admin relaunches it with one elevated step.
+    reloaded = GameBooster(store=booster.store, system_controller=sys_ctrl, win32_ops=win32)
+    assert len(reloaded.get_status()["pending_restore"]) == 1
+    win32.on_elevated = lambda script: procs.__setitem__(30001, FakeProc(30001, "MouseWithoutBorders.exe"))
+    retry = await reloaded.retry_with_admin()
+    assert "Start-Process" in win32.elevated_scripts[-1]
+    assert retry["fixed"] == ["MouseWithoutBorders"]
+    assert reloaded.get_status()["pending_restore"] == []
+
+
+@pytest.mark.asyncio
+async def test_admin_prompt_declined_changes_nothing(tmp_path, monkeypatch):
+    booster, _sys_ctrl, win32 = _make_booster(tmp_path)
+    _patch_env(monkeypatch, booster, {})
+    exe = tmp_path / "MouseWithoutBorders.exe"
+    exe.write_bytes(b"MZ")
+    _closed_session(booster, exe=str(exe))
+    win32.launch_result = (False, "elevation_required")
+    await booster.restore()
+    win32.elevated_result = (False, "cancelled")
+
+    retry = await booster.retry_with_admin()
+
+    assert retry["success"] is False
+    assert "declined" in retry["message"]
+    assert len(booster.get_status()["pending_restore"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_dismiss_forgets_pending_app(tmp_path, monkeypatch):
+    booster, _sys_ctrl, win32 = _make_booster(tmp_path)
+    _patch_env(monkeypatch, booster, {})
+    _closed_session(booster)
+    win32.launch_result = (False, "not_found")
+    await booster.restore()
+
+    res = await booster.dismiss(["mousewithoutborders.exe"])
+
+    assert res["success"] is True
+    assert booster.get_status()["pending_restore"] == []
+
+
+@pytest.mark.asyncio
+async def test_single_relaunch_failure_keeps_boost_and_reports_reason(tmp_path, monkeypatch):
+    booster, sys_ctrl, win32 = _make_booster(tmp_path)
+    _patch_env(monkeypatch, booster, {})
+    _closed_session(booster)
+    win32.launch_result = (False, "elevation_required")
+
+    res = await booster.restore(app_keys=["mousewithoutborders.exe"])
+
+    assert res["success"] is False
+    assert res["boost_ended"] is False
+    sys_ctrl.set_power_plan_by_guid.assert_not_awaited()
+    record = booster.get_status()["session"]["apps"][0]
+    assert record["needs_admin"] is True
+    assert record["restore_error"]
+
+
+@pytest.mark.asyncio
+async def test_close_detects_service_respawn_and_reports_skipped(tmp_path, monkeypatch):
+    booster, _sys_ctrl, win32 = _make_booster(tmp_path)
+    procs = {801: FakeProc(801, "MouseWithoutBorders.exe", 120.0)}
+    _patch_env(monkeypatch, booster, procs)
+
+    def _close_and_respawn(pids):
+        for pid in list(pids):
+            procs.pop(pid, None)
+        procs[905] = FakeProc(905, "MouseWithoutBorders.exe", 60.0)
+        return 1
+
+    win32.send_wm_close = _close_and_respawn
+    res = await booster.boost(profile_id="gaming", app_overrides={"mousewithoutborders.exe": "close"})
+
+    status = booster.get_status()
+    assert status["summary"]["closed_count"] == 0
+    assert res["skipped"][0]["reason_code"] == "respawned"
+
+
+@pytest.mark.asyncio
+async def test_partial_super_sleep_is_rolled_back(tmp_path, monkeypatch):
+    import psutil
+
+    booster, _sys_ctrl, _win32 = _make_booster(tmp_path)
+    ok_proc = FakeProc(201, "Code.exe", 300.0)
+    denied = FakeProc(202, "Code.exe", 50.0)
+
+    def _deny():
+        raise psutil.AccessDenied(202)
+
+    denied.suspend = _deny
+    procs = {201: ok_proc, 202: denied}
+    _patch_env(monkeypatch, booster, procs)
+
+    res = await booster.boost(profile_id="super_sleep", app_overrides={"code.exe": "suspend"})
+
+    assert ok_proc.resumed is True  # never left half-frozen
+    assert res["skipped"][0]["needs_admin"] is True
+    assert booster.get_status()["summary"]["suspended_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_resume_skips_reused_pid(tmp_path, monkeypatch):
+    booster, _sys_ctrl, win32 = _make_booster(tmp_path)
+    stranger = FakeProc(201, "notepad.exe", 10.0)  # PID 201 now belongs to another program
+    procs = {201: stranger, 777: FakeProc(777, "Code.exe")}
+    _patch_env(monkeypatch, booster, procs)
+    booster._session_state["active_session"] = {
+        "id": "s2", "profile_id": "super_sleep", "profile_name": "Super Sleep", "trigger": "manual",
+        "started_at": "x", "apps": [{
+            "key": "code.exe", "name": "Code.exe", "display_name": "VS Code", "exe": r"C:\Code.exe",
+            "cwd": "", "action": "suspended", "pids": [201], "memory_mb": 300.0, "restored": False,
+        }],
+    }
+
+    res = await booster.restore()
+
+    assert stranger.resumed is False
+    assert win32.launched == []  # VS Code is already running again, no duplicate launch
+    assert res["boost_ended"] is True
+
+
+@pytest.mark.asyncio
+async def test_reconcile_drops_records_for_ended_processes(tmp_path, monkeypatch):
+    booster, _sys_ctrl, _win32 = _make_booster(tmp_path)
+    _patch_env(monkeypatch, booster, {})
+    booster._session_state["active_session"] = {
+        "id": "s3", "profile_id": "gaming", "profile_name": "Gaming Boost", "trigger": "manual",
+        "started_at": "x", "previous_power_plan": {"guid": "g", "name": "Balanced"},
+        "apps": [{"key": "discord.exe", "display_name": "Discord", "action": "eco", "pids": [5], "restored": False}],
+    }
+
+    await booster.reconcile_session()
+
+    assert booster.get_status()["summary"]["total_managed"] == 0
+
+
+@pytest.mark.asyncio
+async def test_watcher_readopts_auto_session_after_restart_and_ignores_manual(tmp_path, monkeypatch):
+    booster, _sys_ctrl, _win32 = _make_booster(tmp_path)
+    booster.set_watched_games([{"exe": "game.exe", "name": "Game", "profile_id": "gaming", "enabled": True}])
+    booster.update_settings({"exit_grace_seconds": 5})
+    restore_mock = AsyncMock(return_value={"success": True})
+    monkeypatch.setattr(booster, "restore", restore_mock)
+
+    # Aiden restarted while an auto session was live and the game already closed.
+    booster._session_state["active_session"] = {"trigger": "auto:game.exe", "apps": [{"key": "chrome.exe", "restored": False}]}
+    watcher = GameWatcher(booster=booster)
+    monkeypatch.setattr(watcher, "_running_process_names", lambda: set())
+    await watcher.poll_once(now=10.0)
+    await watcher.poll_once(now=11.0)
+    await watcher.poll_once(now=17.0)
+    restore_mock.assert_awaited_once()
+
+    # A manual session is never auto-restored, even if a watched game exits.
+    restore_mock.reset_mock()
+    booster._session_state["active_session"] = {"trigger": "manual", "apps": [{"key": "chrome.exe", "restored": False}]}
+    watcher._active_game = {"exe": "game.exe", "name": "Game"}
+    await watcher.poll_once(now=20.0)
+    await watcher.poll_once(now=30.0)
+    restore_mock.assert_not_awaited()

@@ -64,6 +64,11 @@ class GameWatcher:
         logger.info("GameWatcher stopped")
 
     async def _loop(self) -> None:
+        # Crash/restart recovery: drop stale records (processes gone, apps already back) first.
+        try:
+            await self.booster.reconcile_session()
+        except Exception as exc:
+            logger.warning("Boost session reconcile failed: %s", exc)
         while self._running:
             try:
                 await self.poll_once()
@@ -91,9 +96,21 @@ class GameWatcher:
         if not watched:
             return
 
-        running = self._running_process_names()
+        # Process enumeration takes 50-500 ms; keep it off the event loop so the API stays responsive.
+        running = await asyncio.to_thread(self._running_process_names)
         launch_confirm = float(settings.get("launch_confirm_seconds", 3))
         exit_grace = float(settings.get("exit_grace_seconds", 10))
+
+        # After an Aiden restart mid-game we lose _active_game; re-adopt the auto session from disk
+        # so it still gets restored when that game exits (instead of staying boosted forever).
+        if not self._active_game:
+            session = self.booster.get_status().get("session") or {}
+            trigger = str(session.get("trigger") or "")
+            if trigger.startswith("auto:"):
+                exe = trigger.split("auto:", 1)[1].lower()
+                self._active_game = watched.get(exe) or {"exe": exe, "name": session.get("trigger_name") or exe}
+                self._candidate_game = None
+                self._exit_detected_at = None
 
         # Case 1: Tracking an active auto-boosted game.
         if self._active_game:
@@ -107,12 +124,20 @@ class GameWatcher:
             if ts - self._exit_detected_at >= exit_grace:
                 status = self.booster.get_status()
                 session = status.get("session") or {}
-                # Only auto-restore sessions that were auto-triggered and when auto_restore_on_exit is enabled.
-                if settings.get("auto_restore_on_exit", True) and session.get("trigger", "").startswith("auto:"):
-                    logger.info("Watched game exited (%s); auto-restoring apps", self._active_game["name"])
-                    await self.booster.restore()
+                game = self._active_game
+                # Clear first so a slow/failed restore can't fire twice on the next tick.
                 self._active_game = None
                 self._exit_detected_at = None
+                # Only auto-restore the session THIS game triggered (never a manual one the user started).
+                if (
+                    settings.get("auto_restore_on_exit", True)
+                    and str(session.get("trigger") or "") == f"auto:{exe}"
+                ):
+                    logger.info("Watched game exited (%s); auto-restoring apps", game.get("name", exe))
+                    try:
+                        await self.booster.restore()
+                    except Exception as exc:
+                        logger.warning("Auto-restore after %s failed: %s", exe, exc)
             return
 
         # Case 2: Looking for a watched game launch.

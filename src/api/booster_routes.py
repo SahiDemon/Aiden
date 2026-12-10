@@ -1,6 +1,7 @@
 """REST API endpoints for Aiden Game Booster & App Manager."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -72,7 +73,7 @@ async def get_booster_status() -> Dict[str, Any]:
 @router.get("/apps")
 async def get_running_apps(include_protected: bool = False) -> Dict[str, Any]:
     booster = get_game_booster()
-    apps = booster.list_running_app_groups(include_protected=include_protected)
+    apps = await asyncio.to_thread(booster.list_running_app_groups, include_protected)
     return {"success": True, "apps": apps, "count": len(apps)}
 
 
@@ -92,7 +93,23 @@ async def trigger_boost(payload: BoostRequest) -> Dict[str, Any]:
 @router.post("/restore")
 async def trigger_restore(payload: RestoreRequest) -> Dict[str, Any]:
     booster = get_game_booster()
-    return await booster.restore(app_keys=payload.app_keys)
+    # User-initiated from the dashboard, so an app that needs admin may show Windows' UAC prompt.
+    return await booster.restore(app_keys=payload.app_keys, allow_elevation_prompt=True)
+
+
+@router.post("/retry-admin")
+async def retry_as_admin(payload: RestoreRequest) -> Dict[str, Any]:
+    """Retry skipped/failed items with one UAC prompt instead of restarting Aiden as Administrator."""
+    booster = get_game_booster()
+    return await booster.retry_with_admin(app_keys=payload.app_keys)
+
+
+@router.post("/dismiss")
+async def dismiss_apps(payload: RestoreRequest) -> Dict[str, Any]:
+    booster = get_game_booster()
+    if not payload.app_keys:
+        raise HTTPException(status_code=400, detail="app_keys is required")
+    return await booster.dismiss(payload.app_keys)
 
 
 @router.get("/profiles")

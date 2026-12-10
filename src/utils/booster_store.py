@@ -218,16 +218,20 @@ class BoosterStore:
         return config
 
     def load_session_state(self) -> Dict[str, Any]:
-        default_state: Dict[str, Any] = {"active_session": None, "history": []}
+        default_state: Dict[str, Any] = {"active_session": None, "history": [], "pending_restore": []}
         if not self.session_path.exists():
             return default_state
         try:
             raw = json.loads(self.session_path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
                 return default_state
+            session = raw.get("active_session")
             return {
-                "active_session": raw.get("active_session"),
+                "active_session": session if isinstance(session, dict) else None,
                 "history": raw.get("history") if isinstance(raw.get("history"), list) else [],
+                "pending_restore": [
+                    p for p in (raw.get("pending_restore") or []) if isinstance(p, dict) and p.get("key")
+                ],
             }
         except Exception as exc:
             logger.warning("Failed to read boost session snapshot (%s)", exc)
@@ -238,6 +242,7 @@ class BoosterStore:
         payload = {
             "active_session": state.get("active_session"),
             "history": history,
+            "pending_restore": list(state.get("pending_restore") or []),
         }
         _atomic_write_json(self.session_path, payload)
 

@@ -6,6 +6,7 @@ Windows EcoQoS efficiency mode, power plan switching, and crash-safe session sna
 from __future__ import annotations
 
 import asyncio
+import base64
 import ctypes
 import os
 import re
@@ -124,6 +125,26 @@ _PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1
 _BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 _NORMAL_PRIORITY_CLASS = 0x00000020
 _HIGH_PRIORITY_CLASS = 0x00000080
+_ERROR_ELEVATION_REQUIRED = 740
+_ERROR_CANCELLED = 1223
+_SEE_MASK_NOCLOSEPROCESS = 0x00000040
+_SEE_MASK_NOASYNC = 0x00000100
+_SW_HIDE = 0
+_SW_SHOWNORMAL = 1
+_WAIT_TIMEOUT = 0x00000102
+
+# Human-readable text for restore/close failure codes shown in the dashboard and voice replies.
+FAILURE_REASONS: Dict[str, str] = {
+    "elevation_required": "needs Administrator rights",
+    "access_denied": "needs Administrator rights",
+    "cancelled": "Administrator prompt was declined",
+    "not_found": "its program file no longer exists",
+    "no_path": "Aiden couldn't read where it's installed",
+    "error": "Windows refused to start it",
+    "respawned": "it reopens by itself (a Windows service restarts it)",
+    "still_running": "it is still running",
+}
+_ADMIN_REASONS = {"elevation_required", "access_denied", "cancelled"}
 
 
 class _PowerThrottlingState(ctypes.Structure):
@@ -132,6 +153,39 @@ class _PowerThrottlingState(ctypes.Structure):
         ("ControlMask", ctypes.c_ulong),
         ("StateMask", ctypes.c_ulong),
     ]
+
+
+class _ShellExecuteInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_ulong),
+        ("fMask", ctypes.c_ulong),
+        ("hwnd", ctypes.c_void_p),
+        ("lpVerb", ctypes.c_wchar_p),
+        ("lpFile", ctypes.c_wchar_p),
+        ("lpParameters", ctypes.c_wchar_p),
+        ("lpDirectory", ctypes.c_wchar_p),
+        ("nShow", ctypes.c_int),
+        ("hInstApp", ctypes.c_void_p),
+        ("lpIDList", ctypes.c_void_p),
+        ("lpClass", ctypes.c_wchar_p),
+        ("hkeyClass", ctypes.c_void_p),
+        ("dwHotKey", ctypes.c_ulong),
+        ("hIconOrMonitor", ctypes.c_void_p),
+        ("hProcess", ctypes.c_void_p),
+    ]
+
+
+def _ps_quote(value: str) -> str:
+    """Quote a string literal for PowerShell (single quotes, doubled inside)."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+_PS_NT_TYPE = (
+    "Add-Type -Namespace AidenBoost -Name Nt -MemberDefinition "
+    "'[DllImport(\"ntdll.dll\")] public static extern int NtSuspendProcess(IntPtr h); "
+    "[DllImport(\"ntdll.dll\")] public static extern int NtResumeProcess(IntPtr h);' "
+    "-ErrorAction SilentlyContinue"
+)
 
 
 class Win32ProcessOps:
@@ -256,8 +310,87 @@ class Win32ProcessOps:
 
     @staticmethod
     def launch_detached(exe: str, cwd: Optional[str] = None) -> bool:
-        if not exe:
+        ok, _reason = Win32ProcessOps.launch_app(exe, cwd, allow_elevation_prompt=False)
+        return ok
+
+    @staticmethod
+    def is_elevated() -> bool:
+        if sys.platform != "win32":
             return False
+        try:
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
+
+    @staticmethod
+    def _shell_execute(
+        file: str,
+        params: Optional[str] = None,
+        cwd: Optional[str] = None,
+        verb: str = "open",
+        show: int = _SW_SHOWNORMAL,
+        wait_seconds: Optional[float] = None,
+    ) -> Tuple[bool, str, Optional[int]]:
+        """ShellExecuteExW wrapper. Returns (ok, reason, exit_code_if_waited).
+
+        ShellExecute (unlike CreateProcess) shows the UAC consent prompt for programs that
+        need elevation, so it's how Aiden asks the user for admin rights per action.
+        """
+        if sys.platform != "win32":
+            return False, "error", None
+        try:
+            shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            info = _ShellExecuteInfo()
+            info.cbSize = ctypes.sizeof(_ShellExecuteInfo)
+            info.fMask = _SEE_MASK_NOASYNC | (_SEE_MASK_NOCLOSEPROCESS if wait_seconds else 0)
+            info.lpVerb = verb
+            info.lpFile = file
+            info.lpParameters = params
+            info.lpDirectory = cwd if cwd and Path(cwd).exists() else None
+            info.nShow = show
+            shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_ShellExecuteInfo)]
+            shell32.ShellExecuteExW.restype = ctypes.c_bool
+            if not shell32.ShellExecuteExW(ctypes.byref(info)):
+                err = ctypes.get_last_error()
+                if err == _ERROR_CANCELLED:
+                    return False, "cancelled", None
+                if err in (2, 3):
+                    return False, "not_found", None
+                logger.warning("ShellExecuteEx(%s %s) failed: WinError %s", verb, file, err)
+                return False, "error", None
+            if not wait_seconds or not info.hProcess:
+                return True, "ok", None
+            try:
+                kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+                kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+                kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+                res = kernel32.WaitForSingleObject(info.hProcess, int(wait_seconds * 1000))
+                if res == _WAIT_TIMEOUT:
+                    return False, "timeout", None
+                code = ctypes.c_ulong()
+                kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+                return code.value == 0, "ok" if code.value == 0 else "error", int(code.value)
+            finally:
+                kernel32.CloseHandle(info.hProcess)
+        except Exception as exc:
+            logger.warning("ShellExecuteEx failed for %s: %s", file, exc)
+            return False, "error", None
+
+    @staticmethod
+    def launch_app(
+        exe: str, cwd: Optional[str] = None, allow_elevation_prompt: bool = False
+    ) -> Tuple[bool, str]:
+        """Relaunch a closed app. Returns (ok, reason) where reason is a FAILURE_REASONS key or 'ok'.
+
+        Apps whose manifest requires Administrator (WinError 740) can't start via CreateProcess
+        from a non-elevated Aiden. When the user triggered the restore, hand them to ShellExecute
+        so Windows shows its UAC prompt instead of failing silently.
+        """
+        if not exe:
+            return False, "no_path"
+        if not Path(exe).exists():
+            return False, "not_found"
         try:
             kwargs: Dict[str, Any] = {
                 "stdin": subprocess.DEVNULL,
@@ -279,10 +412,48 @@ class Win32ProcessOps:
                 except PermissionError:
                     kwargs["creationflags"] = base_flags
             subprocess.Popen([exe], **kwargs)
-            return True
+            return True, "ok"
+        except OSError as exc:
+            winerror = getattr(exc, "winerror", None)
+            if winerror == _ERROR_ELEVATION_REQUIRED:
+                if not allow_elevation_prompt:
+                    return False, "elevation_required"
+                ok, reason, _ = Win32ProcessOps._shell_execute(exe, cwd=cwd, verb="runas")
+                return ok, ("ok" if ok else reason)
+            if winerror == 5:
+                # Packaged / protected apps (e.g. WindowsApps) refuse CreateProcess but open via the shell.
+                ok, reason, _ = Win32ProcessOps._shell_execute(exe, cwd=cwd)
+                return ok, ("ok" if ok else "access_denied")
+            logger.warning("Failed to relaunch %s: %s", exe, exc)
+            return False, "error"
         except Exception as exc:
             logger.warning("Failed to relaunch %s: %s", exe, exc)
-            return False
+            return False, "error"
+
+    @staticmethod
+    def run_elevated_powershell(script: str, timeout_seconds: float = 90.0) -> Tuple[bool, str]:
+        """Run a PowerShell script as Administrator, showing one UAC prompt if Aiden isn't elevated."""
+        if sys.platform != "win32" or not script.strip():
+            return False, "error"
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        args = f"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}"
+        if Win32ProcessOps.is_elevated():
+            try:
+                res = subprocess.run(
+                    ["powershell.exe", *args.split(" ")],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_seconds,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                return res.returncode == 0, "ok" if res.returncode == 0 else "error"
+            except Exception as exc:
+                logger.warning("Elevated PowerShell failed: %s", exc)
+                return False, "error"
+        ok, reason, _code = Win32ProcessOps._shell_execute(
+            "powershell.exe", params=args, verb="runas", show=_SW_HIDE, wait_seconds=timeout_seconds
+        )
+        return ok, reason
 
 
 def _now_iso() -> str:
@@ -341,6 +512,54 @@ class GameBooster:
         if any(pid in self_pids for pid in pids):
             return True
         return False
+
+    # ---- Live process helpers (PID-reuse safe) ----
+
+    @staticmethod
+    def _proc_name(proc: Any) -> str:
+        name_fn = getattr(proc, "name", None)
+        if callable(name_fn):
+            return str(name_fn() or "")
+        return str((getattr(proc, "info", None) or {}).get("name") or "")
+
+    def _live_record_pids(self, record: Dict[str, Any]) -> List[int]:
+        """PIDs from a record that still exist AND still belong to the same exe (Windows reuses PIDs)."""
+        key = str(record.get("key") or "").lower()
+        alive: List[int] = []
+        for pid in record.get("pids") or []:
+            try:
+                proc = psutil.Process(int(pid))
+                name = self._proc_name(proc).lower()
+                if not name or name == key:
+                    alive.append(int(pid))
+            except psutil.AccessDenied:
+                alive.append(int(pid))
+            except Exception:
+                continue
+        return alive
+
+    def _running_pids_by_name(self, key: str) -> List[int]:
+        key = key.lower()
+        pids: List[int] = []
+        for proc in psutil.process_iter(["pid", "name"]):
+            try:
+                info = proc.info
+                if str(info.get("name") or "").lower() == key:
+                    pids.append(int(info["pid"]))
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                continue
+            except Exception:
+                continue
+        return pids
+
+    def _new_instances(self, record: Dict[str, Any]) -> List[int]:
+        """Instances of this exe that Aiden did NOT close (relaunched by the user or respawned by a service)."""
+        original = {int(p) for p in record.get("pids") or []}
+        return [pid for pid in self._running_pids_by_name(record["key"]) if pid not in original]
+
+    @staticmethod
+    def _reason_text(code: str) -> str:
+        return FAILURE_REASONS.get(code, code or "unknown error")
 
     def _get_memory_used_mb(self) -> float:
         try:
@@ -516,6 +735,8 @@ class GameBooster:
             "settings": self._config.get("settings", {}),
             "protected_extras": self._config.get("protected_extras", []),
             "on_battery": self._is_on_battery(),
+            "elevated": self.win32.is_elevated(),
+            "pending_restore": list(self._session_state.get("pending_restore") or []),
             "memory": self._get_memory_stats(),
             "history": self._session_state.get("history", [])[-5:],
         }
@@ -540,7 +761,8 @@ class GameBooster:
                     if act in VALID_APP_ACTIONS:
                         rules[str(exe).lower()] = act
 
-            running_groups = {g["key"]: g for g in self.list_running_app_groups(include_protected=False)}
+            groups_list = await asyncio.to_thread(self.list_running_app_groups, False)
+            running_groups = {g["key"]: g for g in groups_list}
             ram_before_mb = self._get_memory_used_mb()
 
             existing = self._session_state.get("active_session")
@@ -621,17 +843,16 @@ class GameBooster:
                 prev_record = existing_by_key.get(key)
                 if prev_record and not prev_record.get("restored"):
                     continue
+                if action == "suspend" and group.get("suspended"):
+                    # Already frozen by something else: suspending again would stack the suspend count
+                    # and our single resume would leave it frozen.
+                    continue
 
                 record = await self._apply_action_to_group(group, action)
                 if not record:
                     continue
                 if record.get("_skipped"):
-                    skipped_now.append({
-                        "key": record["key"],
-                        "display_name": record["display_name"],
-                        "action": action,
-                        "reason": record["reason"],
-                    })
+                    skipped_now.append(self._skipped_entry(group, action, record["reason"], record.get("reason_code")))
                     continue
 
                 if key in existing_by_key:
@@ -642,15 +863,26 @@ class GameBooster:
                 self._session_state["active_session"] = session
                 self.store.save_session_state(self._session_state)
 
-            if skipped_now:
-                prev_skipped = {s["key"]: s for s in (session.get("skipped") or [])}
-                for item in skipped_now:
-                    prev_skipped[item["key"]] = item
-                session["skipped"] = list(prev_skipped.values())
-
-            # Give Windows a brief moment to reclaim memory pages before measuring.
+            # Give Windows a brief moment to reclaim memory pages (and services a moment to respawn
+            # what we closed) before measuring.
             if affected_now:
-                await asyncio.sleep(0.35)
+                await asyncio.sleep(1.0 if any(a["action"] == "closed" for a in affected_now) else 0.35)
+
+            # Apps restarted by a Windows service (e.g. Mouse without Borders) aren't really closed:
+            # report them as skipped instead of leaving an unrestorable "Closed" entry behind.
+            for record in [a for a in affected_now if a["action"] == "closed"]:
+                if self._new_instances(record):
+                    logger.info("%s reopened right after closing; treating as not closed", record["key"])
+                    session["apps"] = [a for a in session["apps"] if a is not record]
+                    affected_now.remove(record)
+                    skipped_now.append(self._skipped_entry(record, "close", self._reason_text("respawned"), "respawned"))
+
+            prev_skipped = {s["key"]: s for s in (session.get("skipped") or [])}
+            for record in affected_now:
+                prev_skipped.pop(record["key"], None)
+            for item in skipped_now:
+                prev_skipped[item["key"]] = item
+            session["skipped"] = list(prev_skipped.values())
             ram_after_mb = self._get_memory_used_mb()
             measured_freed = max(0.0, round(ram_before_mb - ram_after_mb, 1))
             estimated_freed = round(sum(a.get("memory_mb", 0.0) for a in affected_now if a["action"] in ("closed", "suspended")), 1)
@@ -659,9 +891,16 @@ class GameBooster:
                 session.get("ram_freed_mb", 0.0) + max(measured_freed, estimated_freed), 1
             )
 
-            if session["apps"] or session.get("previous_power_plan") or session.get("stopped_services"):
+            if (
+                any(not a.get("restored") for a in session["apps"])
+                or session.get("previous_power_plan")
+                or session.get("stopped_services")
+                or session.get("skipped")
+            ):
                 self._session_state["active_session"] = session
-                self.store.save_session_state(self._session_state)
+            else:
+                self._session_state["active_session"] = None
+            self.store.save_session_state(self._session_state)
 
             await self._broadcast_status("boosted")
 
@@ -677,7 +916,11 @@ class GameBooster:
             if eco_n:
                 parts.append(f"throttled {eco_n}")
             if skipped_now:
-                parts.append(f"skipped {len(skipped_now)} (needs Admin or still open)")
+                admin_n = sum(1 for s in skipped_now if s.get("needs_admin"))
+                parts.append(
+                    f"couldn't touch {len(skipped_now)}"
+                    + (f" ({admin_n} need Administrator — use Retry as admin)" if admin_n else "")
+                )
             summary_text = ", ".join(parts) if parts else "no matching background apps needed changes"
             freed_text = f" (~{freed_gb:.2f} GB RAM freed)" if session["ram_freed_mb"] >= 50 else ""
             message = f"{profile['name']} active: {summary_text}{freed_text}."
@@ -688,6 +931,25 @@ class GameBooster:
                 "skipped": skipped_now,
                 "status": self.get_status(),
             }
+
+    @staticmethod
+    def _skipped_entry(
+        source: Dict[str, Any], action: str, reason: str, reason_code: Optional[str] = None
+    ) -> Dict[str, Any]:
+        code = reason_code or ("access_denied" if "Administrator" in reason else "still_running")
+        return {
+            "key": source["key"],
+            "name": source.get("name") or source["key"],
+            "display_name": source.get("display_name") or source["key"],
+            "exe": source.get("exe") or "",
+            "cwd": source.get("cwd") or "",
+            "pids": list(source.get("pids") or []),
+            "memory_mb": source.get("memory_mb", 0.0),
+            "action": action,
+            "reason": reason,
+            "reason_code": code,
+            "needs_admin": code in _ADMIN_REASONS,
+        }
 
     async def _apply_action_to_group(
         self, group: Dict[str, Any], action: str
@@ -735,14 +997,16 @@ class GameBooster:
                     "key": group["key"],
                     "display_name": group["display_name"],
                     "reason": "Stayed open (force-kill disabled)",
+                    "reason_code": "still_running",
                 }
 
             # Verify the processes actually exited instead of assuming kill() succeeded.
             still_alive = [pid for pid in pids if psutil.pid_exists(pid)]
             if still_alive:
+                needs_admin = access_denied or group.get("requires_admin")
                 reason = (
                     "Requires Administrator privileges"
-                    if access_denied or group.get("requires_admin")
+                    if needs_admin
                     else "Still running (protected or auto-restarted by a service)"
                 )
                 logger.warning("Could not close %s (%d/%d PIDs still alive): %s", group["key"], len(still_alive), len(pids), reason)
@@ -751,6 +1015,7 @@ class GameBooster:
                     "key": group["key"],
                     "display_name": group["display_name"],
                     "reason": reason,
+                    "reason_code": "access_denied" if needs_admin else "still_running",
                 }
             applied = "closed"
 
@@ -769,12 +1034,22 @@ class GameBooster:
                     access_denied = True
                 except psutil.NoSuchProcess:
                     continue
+            if access_denied and suspended_pids:
+                # A half-frozen app (e.g. browser UI asleep, elevated helper awake) hangs.
+                # Roll back so the app is either fully asleep or untouched.
+                for pid in suspended_pids:
+                    try:
+                        psutil.Process(pid).resume()
+                    except Exception:
+                        pass
+                suspended_pids = []
             if not suspended_pids:
                 return {
                     "_skipped": True,
                     "key": group["key"],
                     "display_name": group["display_name"],
                     "reason": "Requires Administrator privileges" if access_denied else "Could not suspend process",
+                    "reason_code": "access_denied" if access_denied else "still_running",
                 }
             pids = suspended_pids
             applied = "suspended"
@@ -785,6 +1060,14 @@ class GameBooster:
                 if self.win32.set_eco_qos(pid, True):
                     throttled_pids.append(pid)
             if not throttled_pids:
+                if group.get("requires_admin"):
+                    return {
+                        "_skipped": True,
+                        "key": group["key"],
+                        "display_name": group["display_name"],
+                        "reason": "Requires Administrator privileges",
+                        "reason_code": "access_denied",
+                    }
                 return None
             pids = throttled_pids
             applied = "eco"
@@ -804,108 +1087,473 @@ class GameBooster:
             "restored": False,
         }
 
-    async def restore(self, app_keys: Optional[List[str]] = None) -> Dict[str, Any]:
-        """Restore all apps (or selected app keys) from the active boost session."""
+    # ---- Restore / deactivate ----
+
+    async def restore(
+        self,
+        app_keys: Optional[List[str]] = None,
+        allow_elevation_prompt: bool = False,
+    ) -> Dict[str, Any]:
+        """Restore all apps (or selected app keys) and end boost mode.
+
+        A full restore (no app_keys) ALWAYS deactivates boost: the power plan, services, and
+        priorities come back even if some app can't be relaunched. Apps that fail are kept in
+        `pending_restore` with a reason so the user can retry (as admin) or dismiss them, instead
+        of the whole session getting stuck forever.
+        """
         async with self._lock:
             session = self._session_state.get("active_session")
-            if not session:
-                return {"success": True, "message": "Nothing to restore — boost mode isn't active.", "status": self.get_status()}
-
+            pending: List[Dict[str, Any]] = list(self._session_state.get("pending_restore") or [])
             target_set = {k.lower() for k in app_keys} if app_keys else None
+
+            session_targets = [
+                r for r in (session.get("apps", []) if session else [])
+                if not r.get("restored") and (target_set is None or r["key"] in target_set)
+            ]
+            pending_targets = [p for p in pending if target_set is None or p["key"] in target_set]
+
+            if not session and not pending_targets:
+                return {
+                    "success": True,
+                    "message": "Nothing to restore — boost mode isn't active.",
+                    "restored": [],
+                    "failed": [],
+                    "status": self.get_status(),
+                }
+
             restored_names: List[str] = []
+            failed: List[Dict[str, Any]] = []
             relaunch_delay = max(0.0, min(2.0, float(self._config.get("settings", {}).get("relaunch_delay_ms", 250)) / 1000.0))
             relaunched_count = 0
 
-            for record in session.get("apps", []):
-                if record.get("restored"):
-                    continue
-                if target_set is not None and record["key"] not in target_set:
-                    continue
-
+            for record in [*session_targets, *pending_targets]:
                 if record.get("action") == "closed" and relaunched_count > 0 and relaunch_delay > 0:
                     await asyncio.sleep(relaunch_delay)
-
-                ok = await self._restore_app_record(record)
+                ok, reason = await self._restore_app_record(record, allow_elevation_prompt)
                 if ok:
                     record["restored"] = True
                     record["restored_at"] = _now_iso()
-                    restored_names.append(record["display_name"])
-                    if record.get("action") == "closed":
+                    record.pop("restore_error", None)
+                    record.pop("reason_code", None)
+                    record.pop("needs_admin", None)
+                    if reason != "already_running":
+                        restored_names.append(record["display_name"])
+                    if record.get("action") == "closed" and reason == "ok":
                         relaunched_count += 1
+                else:
+                    record["restore_error"] = self._reason_text(reason)
+                    record["reason_code"] = reason
+                    record["needs_admin"] = reason in _ADMIN_REASONS
+                    failed.append(self._failure_entry(record))
 
-            remaining = [a for a in session.get("apps", []) if not a.get("restored")]
-            full_restore = len(remaining) == 0 and target_set is None
+            pending = [p for p in pending if not p.get("restored")]
 
-            if full_restore or len(remaining) == 0:
-                prev_plan = session.get("previous_power_plan")
-                if prev_plan and prev_plan.get("guid"):
-                    await self.system_controller.set_power_plan_by_guid(prev_plan["guid"])
-                for svc_name in (session.get("stopped_services") or []):
-                    self.win32.control_service(svc_name, "start")
-                for pid in (session.get("prioritized_pids") or []):
-                    self.win32.set_high_priority(pid, False)
-                session["ended_at"] = _now_iso()
-                history = list(self._session_state.get("history") or [])
-                history.append({
-                    "id": session["id"],
-                    "profile_name": session["profile_name"],
-                    "trigger": session["trigger"],
-                    "trigger_name": session.get("trigger_name"),
-                    "started_at": session["started_at"],
-                    "ended_at": session["ended_at"],
-                    "ram_freed_mb": session.get("ram_freed_mb", 0.0),
-                    "app_count": len(session.get("apps", [])),
-                })
-                self._session_state["history"] = history[-15:]
-                self._session_state["active_session"] = None
-            else:
-                self._session_state["active_session"] = session
+            ended = False
+            plan_note = ""
+            if session:
+                remaining = [a for a in session.get("apps", []) if not a.get("restored")]
+                if target_set is None or not remaining:
+                    plan_note, service_failures = await self._end_session(session)
+                    ended = True
+                    failed.extend(self._failure_entry(r) for r in service_failures)
+                    # Anything that still couldn't be restored moves to the pending list.
+                    by_key = {p["key"]: p for p in pending}
+                    for rec in remaining + service_failures:
+                        by_key[rec["key"]] = rec
+                    pending = list(by_key.values())
 
+            self._session_state["pending_restore"] = pending
             self.store.save_session_state(self._session_state)
             await self._broadcast_status("restored")
 
-            if restored_names:
-                noun = "app" if len(restored_names) == 1 else "apps"
-                message = f"Restored {len(restored_names)} {noun}: {', '.join(restored_names[:4])}"
-                if len(restored_names) > 4:
-                    message += f" +{len(restored_names) - 4} more"
-                message += "."
-            else:
-                message = "Boost mode deactivated and power plan restored."
+            message = self._restore_message(restored_names, failed, ended, plan_note)
+            return {
+                "success": not failed,
+                "message": message,
+                "restored": restored_names,
+                "failed": failed,
+                "boost_ended": ended,
+                "status": self.get_status(),
+            }
 
-            return {"success": True, "message": message, "status": self.get_status()}
+    async def _end_session(self, session: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+        """Undo session-wide changes (power plan, services, game priority) and archive the session."""
+        plan_note = ""
+        prev_plan = session.get("previous_power_plan")
+        if prev_plan and prev_plan.get("guid"):
+            try:
+                ok, _ = await self.system_controller.set_power_plan_by_guid(prev_plan["guid"])
+            except Exception as exc:
+                logger.warning("Power plan restore raised: %s", exc)
+                ok = False
+            plan_name = prev_plan.get("name") or "your previous"
+            plan_note = (
+                f"power plan back to {plan_name}" if ok
+                else f"couldn't switch the power plan back to {plan_name} (change it in Windows Power Options)"
+            )
 
-    async def _restore_app_record(self, record: Dict[str, Any]) -> bool:
+        service_failures: List[Dict[str, Any]] = []
+        for svc_name in (session.get("stopped_services") or []):
+            if not self.win32.control_service(svc_name, "start"):
+                rec = {
+                    "key": f"service:{svc_name.lower()}",
+                    "name": svc_name,
+                    "display_name": f"{svc_name} service",
+                    "action": "service",
+                    "pids": [],
+                    "restored": False,
+                    "reason_code": "access_denied",
+                    "restore_error": self._reason_text("access_denied"),
+                    "needs_admin": True,
+                }
+                service_failures.append(rec)
+        for pid in (session.get("prioritized_pids") or []):
+            self.win32.set_high_priority(pid, False)
+
+        session["ended_at"] = _now_iso()
+        history = list(self._session_state.get("history") or [])
+        history.append({
+            "id": session.get("id"),
+            "profile_name": session.get("profile_name"),
+            "trigger": session.get("trigger"),
+            "trigger_name": session.get("trigger_name"),
+            "started_at": session.get("started_at"),
+            "ended_at": session["ended_at"],
+            "ram_freed_mb": session.get("ram_freed_mb", 0.0),
+            "app_count": len(session.get("apps", [])),
+            "unrestored_count": sum(1 for a in session.get("apps", []) if not a.get("restored")) + len(service_failures),
+        })
+        self._session_state["history"] = history[-15:]
+        self._session_state["active_session"] = None
+        return plan_note, service_failures
+
+    @staticmethod
+    def _failure_entry(record: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "key": record["key"],
+            "display_name": record.get("display_name") or record["key"],
+            "action": record.get("action"),
+            "reason": record.get("restore_error") or "",
+            "reason_code": record.get("reason_code"),
+            "needs_admin": bool(record.get("needs_admin")),
+        }
+
+    def _restore_message(
+        self, restored: List[str], failed: List[Dict[str, Any]], ended: bool, plan_note: str
+    ) -> str:
+        parts: List[str] = []
+        if ended:
+            parts.append("Boost mode is off" + (f", {plan_note}" if plan_note else ""))
+        if restored:
+            noun = "app" if len(restored) == 1 else "apps"
+            names = ", ".join(restored[:4]) + (f" +{len(restored) - 4} more" if len(restored) > 4 else "")
+            parts.append(f"restored {len(restored)} {noun}: {names}")
+        if failed:
+            names = "; ".join(f"{f['display_name']} ({f['reason']})" for f in failed[:3])
+            more = f" +{len(failed) - 3} more" if len(failed) > 3 else ""
+            hint = " Use Retry as admin." if any(f.get("needs_admin") for f in failed) else ""
+            parts.append(f"couldn't restore {names}{more}.{hint}")
+        if not parts:
+            return "Everything was already back to normal."
+        text = ". ".join(p[:1].upper() + p[1:] for p in parts)
+        return text if text.endswith(".") else text + "."
+
+    async def _restore_app_record(
+        self, record: Dict[str, Any], allow_elevation_prompt: bool = False
+    ) -> Tuple[bool, str]:
+        """Undo one record. Returns (ok, reason) — reason is 'ok', 'already_running', or a failure code."""
         action = record.get("action")
-        pids = list(record.get("pids") or [])
         exe = record.get("exe") or ""
         cwd = record.get("cwd") or None
 
+        if action == "service":
+            ok = self.win32.control_service(record.get("name") or "", "start")
+            return (True, "ok") if ok else (False, "access_denied")
+
         if action == "suspended":
-            resumed_any = False
-            for pid in pids:
+            resumed = 0
+            denied = False
+            for pid in record.get("pids") or []:
                 try:
-                    proc = psutil.Process(pid)
+                    proc = psutil.Process(int(pid))
+                    name = self._proc_name(proc).lower()
+                    if name and name != record["key"]:
+                        continue  # PID was reused by another program
                     proc.resume()
-                    resumed_any = True
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    resumed += 1
+                except psutil.AccessDenied:
+                    denied = True
+                except Exception:
                     continue
-            if resumed_any:
-                return True
-            # Fallback: if suspended PIDs vanished, relaunch cleanly.
-            return self.win32.launch_detached(exe, cwd)
+            if denied:
+                return False, "access_denied"
+            if resumed:
+                return True, "ok"
+            # The frozen processes are gone (killed or crashed meanwhile): reopen only if needed.
+            if self._running_pids_by_name(record["key"]):
+                return True, "already_running"
+            return await asyncio.to_thread(self.win32.launch_app, exe, cwd, allow_elevation_prompt)
 
         if action == "eco":
-            for pid in pids:
+            for pid in self._live_record_pids(record):
                 self.win32.set_eco_qos(pid, False)
-            return True
+            return True, "ok"
 
         if action == "closed":
-            if not exe:
-                return True
-            return self.win32.launch_detached(exe, cwd)
+            # Relaunched by the user or respawned by a service: nothing to do, and launching a second
+            # copy of a single-instance app is exactly what fails (and kept the entry stuck before).
+            if self._new_instances(record):
+                return True, "already_running"
+            return await asyncio.to_thread(self.win32.launch_app, exe, cwd, allow_elevation_prompt)
 
+        return True, "ok"
+
+    async def reconcile_session(self) -> None:
+        """Startup recovery: drop records whose processes are gone or already back, and clean leftovers."""
+        async with self._lock:
+            session = self._session_state.get("active_session")
+            if not session:
+                return
+            changed = False
+            for record in session.get("apps", []):
+                if record.get("restored"):
+                    continue
+                action = record.get("action")
+                if action in ("suspended", "eco") and not self._live_record_pids(record):
+                    record["restored"] = True
+                    record["restored_at"] = _now_iso()
+                    record["restored_note"] = "process ended while boosted"
+                    changed = True
+                elif action == "closed" and self._new_instances(record):
+                    record["restored"] = True
+                    record["restored_at"] = _now_iso()
+                    record["restored_note"] = "already running again"
+                    changed = True
+            if changed:
+                self.store.save_session_state(self._session_state)
+                await self._broadcast_status("reconciled")
+
+    async def retry_with_admin(self, app_keys: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Retry everything that failed for lack of rights, in ONE elevated step (one UAC prompt).
+
+        Covers boost actions that were skipped (close / Super Sleep / Eco on elevated apps) and
+        restores that failed (relaunch admin apps, wake frozen elevated processes, restart services).
+        """
+        async with self._lock:
+            session = self._session_state.get("active_session")
+            pending: List[Dict[str, Any]] = list(self._session_state.get("pending_restore") or [])
+            target_set = {k.lower() for k in app_keys} if app_keys else None
+
+            def wanted(item: Dict[str, Any]) -> bool:
+                return target_set is None or item["key"] in target_set
+
+            skipped = [s for s in (session.get("skipped") or []) if wanted(s)] if session else []
+            if target_set is None:
+                skipped = [s for s in skipped if s.get("needs_admin")]
+            failed_records = [
+                r for r in (session.get("apps", []) if session else [])
+                if not r.get("restored") and r.get("restore_error") and wanted(r)
+            ] + [p for p in pending if wanted(p)]
+
+            lines: List[str] = ["$ErrorActionPreference = 'SilentlyContinue'", _PS_NT_TYPE]
+            actions: List[Tuple[str, Dict[str, Any], List[int]]] = []
+            for item in skipped:
+                live = self._running_pids_by_name(item["key"])
+                if not live:
+                    actions.append(("skip_gone", item, []))
+                    continue
+                ids = ",".join(str(p) for p in live)
+                if item["action"] == "close":
+                    lines.append(f"Stop-Process -Id {ids} -Force")
+                elif item["action"] == "suspend":
+                    lines.append(f"foreach ($i in @({ids})) {{ try {{ [void][AidenBoost.Nt]::NtSuspendProcess((Get-Process -Id $i).Handle) }} catch {{}} }}")
+                elif item["action"] == "eco":
+                    lines.append(f"foreach ($i in @({ids})) {{ try {{ (Get-Process -Id $i).PriorityClass = 'BelowNormal' }} catch {{}} }}")
+                actions.append(("skipped", item, live))
+            for record in failed_records:
+                act = record.get("action")
+                if act == "closed":
+                    if not record.get("exe") or not Path(record["exe"]).exists():
+                        continue  # nothing admin rights can fix
+                    cwd = record.get("cwd") or str(Path(record["exe"]).parent)
+                    lines.append(f"Start-Process -FilePath {_ps_quote(record['exe'])} -WorkingDirectory {_ps_quote(cwd)}")
+                elif act == "suspended":
+                    ids = ",".join(str(p) for p in record.get("pids") or [])
+                    if ids:
+                        lines.append(f"foreach ($i in @({ids})) {{ try {{ [void][AidenBoost.Nt]::NtResumeProcess((Get-Process -Id $i).Handle) }} catch {{}} }}")
+                elif act == "service":
+                    lines.append(f"Start-Service -Name {_ps_quote(record.get('name') or '')}")
+                else:
+                    continue
+                actions.append(("restore", record, []))
+
+            if not any(kind != "skip_gone" for kind, _, _ in actions):
+                # Nothing that admin rights can help with; just tidy entries for apps that are gone.
+                for kind, item, _ in actions:
+                    if kind == "skip_gone" and session:
+                        session["skipped"] = [s for s in session.get("skipped") or [] if s["key"] != item["key"]]
+                self.store.save_session_state(self._session_state)
+                return {
+                    "success": False,
+                    "message": "Nothing here needs Administrator rights.",
+                    "status": self.get_status(),
+                }
+
+            lines.append("exit 0")
+            ok, reason = await asyncio.to_thread(self.win32.run_elevated_powershell, "\n".join(lines), 90.0)
+            if not ok and reason in ("cancelled", "timeout", "error"):
+                msg = {
+                    "cancelled": "Administrator permission was declined, so nothing changed.",
+                    "timeout": "The Administrator prompt wasn't answered in time, so nothing changed.",
+                }.get(reason, "Windows couldn't run the Administrator step.")
+                return {"success": False, "message": msg, "status": self.get_status()}
+
+            await asyncio.sleep(1.0)
+            fixed: List[str] = []
+            still: List[str] = []
+            for kind, item, live in actions:
+                if kind == "skip_gone":
+                    session["skipped"] = [s for s in session.get("skipped") or [] if s["key"] != item["key"]]
+                    continue
+                if kind == "skipped":
+                    if item["action"] == "close":
+                        survivors = self._running_pids_by_name(item["key"])
+                        success = not survivors
+                        new_action = "closed"
+                    elif item["action"] == "suspend":
+                        success = self._all_stopped(live)
+                        new_action = "suspended"
+                    else:
+                        success, new_action = True, "eco"
+                    if success:
+                        session["skipped"] = [s for s in session.get("skipped") or [] if s["key"] != item["key"]]
+                        session["apps"] = [a for a in session.get("apps", []) if a["key"] != item["key"]]
+                        session["apps"].append({
+                            "key": item["key"],
+                            "name": item.get("name") or item["key"],
+                            "display_name": item["display_name"],
+                            "exe": item.get("exe") or "",
+                            "cwd": item.get("cwd") or "",
+                            "action": new_action,
+                            "pids": live,
+                            "memory_mb": item.get("memory_mb", 0.0),
+                            "applied_at": _now_iso(),
+                            "restored": False,
+                            "elevated": True,
+                        })
+                        if new_action in ("closed", "suspended"):
+                            session["ram_freed_mb"] = round(session.get("ram_freed_mb", 0.0) + float(item.get("memory_mb") or 0.0), 1)
+                        fixed.append(item["display_name"])
+                    else:
+                        item["reason"] = self._reason_text("respawned" if item["action"] == "close" else "still_running")
+                        item["reason_code"] = "respawned" if item["action"] == "close" else "still_running"
+                        item["needs_admin"] = False
+                        still.append(item["display_name"])
+                else:
+                    record = item
+                    act = record.get("action")
+                    if act == "closed":
+                        success = bool(self._running_pids_by_name(record["key"]))
+                    elif act == "service":
+                        success = self._service_running(record.get("name") or "")
+                    else:
+                        success = not self._all_stopped(self._live_record_pids(record))
+                    if success:
+                        record["restored"] = True
+                        record["restored_at"] = _now_iso()
+                        record.pop("restore_error", None)
+                        record["needs_admin"] = False
+                        fixed.append(record["display_name"])
+                    else:
+                        record["restore_error"] = self._reason_text("still_running" if act != "closed" else "error")
+                        record["needs_admin"] = False
+                        still.append(record["display_name"])
+
+            self._session_state["pending_restore"] = [
+                p for p in self._session_state.get("pending_restore") or [] if not p.get("restored")
+            ]
+            plan_note = ""
+            if session:
+                unrestored = [a for a in session.get("apps", []) if not a.get("restored")]
+                # A failed single-app restore that now succeeded may have been the last thing holding boost open.
+                if not unrestored and not session.get("skipped") and any(
+                    a.get("restored") for a in session.get("apps", [])
+                ):
+                    plan_note, _ = await self._end_session(session)
+            self.store.save_session_state(self._session_state)
+            await self._broadcast_status("elevated_retry")
+
+            parts = []
+            if fixed:
+                parts.append(f"Done as Administrator: {', '.join(fixed[:4])}" + (f" +{len(fixed) - 4} more" if len(fixed) > 4 else ""))
+            if still:
+                parts.append(f"Still couldn't handle {', '.join(still[:3])} — it may be restarted by a Windows service; add it to Protected or set it to Keep")
+            if plan_note:
+                parts.append(f"Boost mode is off, {plan_note}")
+            return {
+                "success": bool(fixed) and not still,
+                "message": (". ".join(parts) or "Nothing changed") + ".",
+                "fixed": fixed,
+                "still_failing": still,
+                "status": self.get_status(),
+            }
+
+    def _all_stopped(self, pids: List[int]) -> bool:
+        if not pids:
+            return False
+        for pid in pids:
+            try:
+                if str(psutil.Process(int(pid)).status()) != "stopped":
+                    return False
+            except Exception:
+                return False
         return True
+
+    @staticmethod
+    def _service_running(name: str) -> bool:
+        if sys.platform != "win32" or not hasattr(psutil, "win_service_get"):
+            return False
+        try:
+            return psutil.win_service_get(name).status() == "running"
+        except Exception:
+            return False
+
+    async def dismiss(self, app_keys: List[str]) -> Dict[str, Any]:
+        """Forget managed / skipped / pending entries without touching the apps (e.g. you relaunched it yourself)."""
+        keys = {k.lower() for k in app_keys or []}
+        async with self._lock:
+            session = self._session_state.get("active_session")
+            removed: List[str] = []
+            if session:
+                for record in session.get("apps", []):
+                    if record["key"] in keys and not record.get("restored"):
+                        record["restored"] = True
+                        record["restored_at"] = _now_iso()
+                        record["restored_note"] = "dismissed"
+                        removed.append(record["display_name"])
+                kept = []
+                for item in session.get("skipped") or []:
+                    if item["key"] in keys:
+                        removed.append(item["display_name"])
+                    else:
+                        kept.append(item)
+                session["skipped"] = kept
+                if not any(
+                    [*[a for a in session.get("apps", []) if not a.get("restored")],
+                     session.get("previous_power_plan"), session.get("stopped_services"), session.get("skipped")]
+                ):
+                    await self._end_session(session)
+            pending = []
+            for item in self._session_state.get("pending_restore") or []:
+                if item["key"] in keys:
+                    removed.append(item["display_name"])
+                else:
+                    pending.append(item)
+            self._session_state["pending_restore"] = pending
+            self.store.save_session_state(self._session_state)
+            await self._broadcast_status("dismissed")
+            message = f"Cleared {', '.join(removed)}." if removed else "Nothing to clear."
+            return {"success": True, "message": message, "status": self.get_status()}
 
     async def apply_single_app(self, app_query: str, action: str) -> Dict[str, Any]:
         """Voice/UI helper: Super Sleep, Close, or Eco a single app by name."""
@@ -934,12 +1582,13 @@ class GameBooster:
     async def resume_single_app(self, app_query: str) -> Dict[str, Any]:
         """Voice/UI helper: Wake or relaunch a single managed app by name."""
         session = self._session_state.get("active_session")
-        if not session:
+        pending = list(self._session_state.get("pending_restore") or [])
+        if not session and not pending:
             return {"success": False, "message": "No apps are currently sleeping or closed by Game Booster."}
         needle = (app_query or "").strip().lower()
         match = next(
             (
-                a for a in session.get("apps", [])
+                a for a in [*(session.get("apps", []) if session else []), *pending]
                 if not a.get("restored")
                 and (needle == a["key"] or needle == a["key"].replace(".exe", "") or needle in a["display_name"].lower())
             ),
