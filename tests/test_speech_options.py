@@ -191,8 +191,8 @@ def test_options_never_contain_the_api_key(env):
 def gemini_calls(monkeypatch):
     calls = []
 
-    async def generate(self, text):
-        calls.append({"text": text, "voice": self.voice, "model": self.model, "keys": list(self.api_keys)})
+    async def generate(self, text, style=None):
+        calls.append({"text": text, "style": style, "voice": self.voice, "model": self.model, "keys": list(self.api_keys)})
         return PCM
 
     monkeypatch.setattr(gemini_tts.GeminiTTSClient, "generate_pcm", generate)
@@ -209,20 +209,24 @@ def test_gemini_preview_returns_wav_with_default_sample_and_style(env, gemini_ca
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content[:4] == b"RIFF"
     assert r.headers["cache-control"] == "no-store"
     call = gemini_calls[0]
-    assert call["text"] == "[warm, calm and quietly confident] Hey, I'm Aiden. <breath> This is how I sound."
+    assert call["text"] == "Hey, I'm Aiden. This is how I sound."
+    assert call["style"] == "warm, calm and quietly confident"
     assert call["voice"] == "Fola" and call["model"] == "gemini-3.8-flash-lite-tts"
     assert SECRET not in str(r.headers)
 
 
-def test_gemini_preview_style_bracket_follows_the_six_word_rule(env, gemini_calls):
+def test_gemini_preview_passes_style_via_speech_metadata_for_all_lengths(env, gemini_calls):
     write_voices(env.path, ["Fola"])
     c = client()
     post(c, text="Five words only here.", style="bright, crisp and confident")
     assert gemini_calls[-1]["text"] == "Five words only here."
+    assert gemini_calls[-1]["style"] == "bright, crisp and confident"
     post(c, text="Now this one has six words.", style="bright, crisp and confident", model="gemini-3.8-flash-tts")
-    assert gemini_calls[-1]["text"] == "[bright, crisp and confident] Now this one has six words."
+    assert gemini_calls[-1]["text"] == "Now this one has six words."
+    assert gemini_calls[-1]["style"] == "bright, crisp and confident"
     assert gemini_calls[-1]["model"] == "gemini-3.8-flash-tts"
     for call in gemini_calls:
+        assert "[" not in call["text"]
         assert "say this" not in call["text"].lower() and "voice:" not in call["text"].lower()
 
 
@@ -276,7 +280,7 @@ def test_preview_quota_network_and_key_errors_are_mapped_and_leak_nothing(env, m
                      gemini_tts.GeminiTTSHTTPError(403, SECRET),
                      gemini_tts.GeminiTTSError("no audio"), ConnectionError(SECRET)])
 
-    async def generate(self, text):
+    async def generate(self, text, style=None):
         raise next(outcomes)
 
     monkeypatch.setattr(gemini_tts.GeminiTTSClient, "generate_pcm", generate)
@@ -421,12 +425,13 @@ def test_routes_follow_the_same_access_rules_as_other_routes(env, gemini_calls):
 
 
 def test_style_bracket_is_never_sent_when_style_direction_is_off(env, gemini_calls, monkeypatch):
-    """Default (off): the model sometimes reads a [style] aloud, so only tags are sent."""
+    """When style direction is off, no style is sent and unreliable filler tags are stripped."""
     import src.api.speech_options as so
     monkeypatch.setattr(so, "get_settings", lambda: speech_settings(gemini_tts_style_enabled=False))
     write_voices(env.path, ["Fola"])
     post(client(), text="Now this one has six words <breath> easily.", style="bright, crisp and confident")
-    assert gemini_calls[-1]["text"] == "Now this one has six words <breath> easily."
+    assert gemini_calls[-1]["text"] == "Now this one has six words easily."
+    assert gemini_calls[-1]["style"] is None
     assert "[" not in gemini_calls[-1]["text"]
 
 

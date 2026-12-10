@@ -26,7 +26,7 @@ from src.utils.config import get_settings
 from src.utils.logger import get_logger
 from src.utils.paths import resource_path
 from src.speech.audio_cues import ACTIVATION_TONE_HZ
-from src.speech.expression import api_text, build_styled_text, sanitize_for_tts, strip_expression
+from src.speech.expression import build_styled_text, prepare_for_gemini_tts, sanitize_for_tts, strip_expression
 from src.speech.voices import edge_rate_string
 from src.speech import gemini_tts
 
@@ -422,11 +422,12 @@ class TTSEngine:
         style, body = self._gemini_style_and_body(text, tone)
         clean = strip_expression(body)
         logger.info("TTS: Speaking (gemini): '%s...'", clean[:50])
-        prompt = api_text(style, body, enabled=getattr(self, "gemini_style_enabled", True))
-        # Short lines are sent without a style bracket, so the style must not split their cache entries.
-        key_style = style if prompt != body.strip() else ""
+        tts_body = prepare_for_gemini_tts(body)
+        effective_style = style if getattr(self, "gemini_style_enabled", True) else None
+        # Prefix cache style so old cached clips generated with inline [style] brackets never replay.
+        key_style = f"speechMetadata:{effective_style}" if effective_style else ""
         try:
-            cached = await self._get_cached_audio(body, key_style)
+            cached = await self._get_cached_audio(tts_body, key_style)
             if generation != getattr(self, "_speech_generation", 0):
                 return
             if cached:
@@ -446,7 +447,7 @@ class TTSEngine:
                     logger.warning("TTS: Gemini unavailable (%s); falling back to Edge/offline", exc)
                     client = None
 
-                async def _store(pcm: bytes, _body=body, _style=key_style, _clean=clean):
+                async def _store(pcm: bytes, _body=tts_body, _style=key_style, _clean=clean):
                     wav = gemini_tts.pcm_to_wav(pcm)
                     self._remember_timings(wav, gemini_tts.estimate_word_timings(
                         _clean, gemini_tts.pcm_duration_seconds(len(pcm))))
@@ -454,7 +455,7 @@ class TTSEngine:
 
                 if client is not None:
                     stream = gemini_tts.GeminiSpeechStream(
-                        client, prompt, generation=generation, on_complete=_store)
+                        client, tts_body, style=effective_style, generation=generation, on_complete=_store)
                     await self.audio_queue.put({
                         "type": "speak", "stream": stream, "text": clean, "fallback_text": clean,
                         "source": source, "requested_at": requested_at,
@@ -471,7 +472,12 @@ class TTSEngine:
 
             # Web clients need the whole clip before it can be sent.
             try:
-                pcm = await self._get_gemini_client().generate_pcm(prompt)
+                client = self._get_gemini_client()
+                pcm = (
+                    await client.generate_pcm(tts_body, style=effective_style)
+                    if effective_style
+                    else await client.generate_pcm(tts_body)
+                )
                 audio = gemini_tts.pcm_to_wav(pcm)
                 self._remember_timings(audio, gemini_tts.estimate_word_timings(
                     clean, gemini_tts.pcm_duration_seconds(len(pcm))))
@@ -489,7 +495,7 @@ class TTSEngine:
             await self.audio_queue.put({"type": "speak", "data": audio, "text": clean,
                                         "source": source, "requested_at": requested_at})
             if cache_it:
-                await self._cache_audio(body, audio, key_style)
+                await self._cache_audio(tts_body, audio, key_style)
         except Exception as e:
             logger.error(f"TTS error: {e}")
             print(f"[TTS ERROR]: {clean}")

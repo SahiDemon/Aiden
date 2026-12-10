@@ -222,6 +222,48 @@ def api_text(style: str, body: str, enabled: bool = True) -> str:
     return f"[{style}] {body}".strip()
 
 
+_UNRELIABLE_FILLER_TAG_RE = re.compile(
+    r"<\s*(?:heavy\s+breaths?|breaths?|throat[\-\s]clearing|clears\s+throat)\s*>",
+    re.IGNORECASE,
+)
+_SHORT_PAUSE_TAG_RE = re.compile(r"<\s*(?:short\s+pause|pause)\s*>", re.IGNORECASE)
+_LONG_PAUSE_TAG_RE = re.compile(r"<\s*long\s+pause\s*>", re.IGNORECASE)
+
+
+def prepare_for_gemini_tts(body: Optional[str]) -> str:
+    """Prepare spoken body text for Gemini TTS without losing genuine vocal expressions.
+
+    - Removes any leading ``[style]`` (delivery style is sent in ``systemInstruction``).
+    - Drops low-value filler tags (``<breath>``, ``<throat-clearing>``) that Gemini 3.8 TTS
+      frequently misreads as literal words.
+    - Converts ``<short pause>`` and ``<long pause>`` into natural punctuation pauses
+      mid-sentence (or removes them at sentence starts), so pause labels are never spoken aloud.
+    - Keeps genuine expressive vocal cues (``<chuckle>``, ``<laugh>``, ``<sigh>``, ``<gasp>``,
+      ``<cheer>``, ``<exhales>``, ``<whispers>``, etc.) intact.
+    """
+    if not body:
+        return ""
+    text = _strip_all_leading_styles(sanitize_for_tts(body).lstrip())
+    text = _UNRELIABLE_FILLER_TAG_RE.sub(" ", text)
+
+    def _replace_pause(punct: str):
+        def _sub(match: "re.Match") -> str:
+            before = text[:match.start()].rstrip()
+            after = text[match.end():].lstrip()
+            # Only insert punctuation between spoken words, never at the start/end or next to punctuation.
+            if before and after and re.search(r"\w$", before) and not re.match(r"^[,.;:!?—\-]", after):
+                return f"{punct} "
+            return " "
+        return _sub
+
+    text = _SHORT_PAUSE_TAG_RE.sub(_replace_pause(","), text)
+    text = _LONG_PAUSE_TAG_RE.sub(_replace_pause("..."), text)
+    text = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", text)
+    text = re.sub(r",\s*,+", ",", text)
+    text = _WS_RE.sub(" ", text)
+    return text.strip()
+
+
 # Mood pools (taste: understated by default, big tags only when they fit)
 
 _STYLES: Dict[str, Tuple[str, ...]] = {

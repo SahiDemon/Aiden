@@ -15,7 +15,9 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from src.speech import gemini_tts
-from src.speech.expression import DEFAULT_STYLE, api_text, build_styled_text, parse_tone, sanitize_for_tts, strip_expression
+from src.speech.expression import (
+    DEFAULT_STYLE, build_styled_text, parse_tone, prepare_for_gemini_tts, sanitize_for_tts, strip_expression,
+)
 from src.speech.voices import edge_rate_string, get_catalog
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
@@ -127,7 +129,7 @@ def _clean_text(text: Optional[str]) -> str:
 
 
 def _prepare_gemini(req: PreviewRequest, text: str):
-    """Validate everything that needs no network; returns ``(keys, prompt, model)`` or an error response."""
+    """Validate everything that needs no network; returns ``(keys, tts_body, style, model)`` or an error response."""
     keys = _keys()
     if not keys:
         return _error(409, "no_api_key", "No Gemini API key is configured. Add one under AI & Models first.")
@@ -137,14 +139,16 @@ def _prepare_gemini(req: PreviewRequest, text: str):
         return _error(422, "invalid_style", STYLE_HELP)
     style, body = build_styled_text(text, style_in or None,
                                     speech.gemini_tts_style if parse_tone(speech.gemini_tts_style) else DEFAULT_STYLE)
-    return keys, api_text(style, body, enabled=bool(getattr(speech, "gemini_tts_style_enabled", True))), req.model or speech.gemini_tts_model
+    tts_body = prepare_for_gemini_tts(body)
+    effective_style = style if bool(getattr(speech, "gemini_tts_style_enabled", True)) else None
+    return keys, tts_body, effective_style, req.model or speech.gemini_tts_model
 
 
-async def _gemini_preview(req: PreviewRequest, keys: List[str], prompt: str, model: str) -> Response:
+async def _gemini_preview(req: PreviewRequest, keys: List[str], prompt: str, style: Optional[str], model: str) -> Response:
     client = gemini_tts.GeminiTTSClient(keys, model, req.voice)
     started = time.perf_counter()
     try:
-        pcm = await client.generate_pcm(prompt)
+        pcm = await client.generate_pcm(prompt, style=style) if style else await client.generate_pcm(prompt)
     except gemini_tts.GeminiTTSHTTPError as exc:
         logger.warning("Voice preview failed: Gemini HTTP %s", exc.status)
         if exc.status == 429 or "resource_exhausted" in exc.body.lower() or "quota" in exc.body.lower():

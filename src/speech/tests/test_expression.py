@@ -307,3 +307,18 @@ def test_strip_expression_removes_invented_expression_tags_but_keeps_placeholder
     assert strip_expression("Replace <your-api-key> with your key.") == "Replace <your-api-key> with your key."
     assert strip_expression("Type <username> here, use List<string>.") == "Type <username> here, use List<string>."
     assert strip_expression("Wrap it in <b>bold</b>.") == "Wrap it in <b>bold</b>."
+
+
+def test_prepare_for_gemini_tts_keeps_real_vocal_cues_and_removes_slip_through_markup():
+    from src.speech.expression import prepare_for_gemini_tts
+
+    assert prepare_for_gemini_tts("[bright, crisp and confident] <breath> Opening Notepad.") == "Opening Notepad."
+    assert prepare_for_gemini_tts("<short pause> Good evening.") == "Good evening."
+    assert prepare_for_gemini_tts("Okay <short pause> opening Notepad now.") == "Okay, opening Notepad now."
+    assert prepare_for_gemini_tts("Hold on <long pause> checking that now.") == "Hold on... checking that now."
+    assert prepare_for_gemini_tts("Okay <short pause>, the fan is on.") == "Okay, the fan is on."
+    assert prepare_for_gemini_tts("<throat-clearing> Let me check that.") == "Let me check that."
+    # Genuine expressive vocal cues stay intact so Aiden remains expressive.
+    assert prepare_for_gemini_tts("<sigh> Sorry, I couldn't open it.") == "<sigh> Sorry, I couldn't open it."
+    assert prepare_for_gemini_tts("Nice! <chuckle> Everything is ready.") == "Nice! <chuckle> Everything is ready."
+    assert prepare_for_gemini_tts("Careful! <gasp> Battery is low.") == "Careful! <gasp> Battery is low."

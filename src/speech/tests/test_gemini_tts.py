@@ -156,14 +156,28 @@ async def test_speech_stream_buffers_and_calls_completion_hook():
 
 
 @pytest.mark.asyncio
-async def test_speak_streams_with_style_prefix_and_clean_queue_text():
+async def test_stream_sends_style_in_part_speech_metadata_never_in_transcript():
+    http = FakeHttp([FakeResponse(200, [sse_line(b"\x01\x00")])])
+    client = gemini_tts.GeminiTTSClient(["k1"], "gemini-3.8-flash-tts", "Fola", http_client=http)
+    chunks = [c async for c in client.stream_pcm("Okay! <chuckle> Done.", style="bright, crisp and confident")]
+    assert chunks == [b"\x01\x00"]
+    payload = http.calls[0]["json"]
+    part = payload["contents"][0]["parts"][0]
+    assert part["text"] == "Okay! <chuckle> Done."
+    assert part["speechMetadata"] == {"style": "bright, crisp and confident"}
+    assert "systemInstruction" not in payload
+
+
+@pytest.mark.asyncio
+async def test_speak_streams_with_speech_metadata_style_and_clean_queue_text():
     e = engine()
     e._get_cached_audio = AsyncMock(return_value=None)
     captured = {}
 
     class Client:
-        async def stream_pcm(self, text):
+        async def stream_pcm(self, text, style=None):
             captured["text"] = text
+            captured["style"] = style
             yield b"\x01\x00"
 
     e._gemini_client = Client()
@@ -173,32 +187,39 @@ async def test_speak_streams_with_style_prefix_and_clean_queue_text():
     assert task["text"] == "Okay! The fan is off now."
     assert task["stream"] is not None
     [c async for c in task["stream"].chunks()]
-    assert captured["text"] == "[warm, playful and sleepy] Okay! <cheer> The fan is off now. <chuckles>"
-    assert "say this" not in captured["text"].lower()
-    e._get_cached_audio.assert_awaited_with("Okay! <cheer> The fan is off now. <chuckles>", "warm, playful and sleepy")
+    assert captured["text"] == "Okay! <cheer> The fan is off now. <chuckles>"
+    assert captured["style"] == "warm, playful and sleepy"
+    assert "[" not in captured["text"]
+    e._get_cached_audio.assert_awaited_with(
+        "Okay! <cheer> The fan is off now. <chuckles>", "speechMetadata:warm, playful and sleepy")
 
 
 @pytest.mark.asyncio
-async def test_speak_short_line_sends_no_style_bracket_and_keys_cache_without_style():
+async def test_speak_short_line_uses_speech_metadata_style_and_strips_filler_tags():
     e = engine()
     e._get_cached_audio = AsyncMock(return_value=None)
     captured = {}
 
     class Client:
-        async def stream_pcm(self, text):
+        async def stream_pcm(self, text, style=None):
             captured["text"] = text
+            captured["style"] = style
             yield b"\x01\x00"
 
     e._gemini_client = Client()
     e._cache_audio = AsyncMock()
-    await e.speak("Okay! <cheer> Fan is off. <chuckles>", tone="warm, playful and sleepy")
+    await e.speak("<breath> Okay! <cheer> Fan is off. <chuckles>", tone="warm, playful and sleepy")
     task = e.audio_queue.get_nowait()
     assert task["text"] == "Okay! Fan is off."
     [c async for c in task["stream"].chunks()]
     assert captured["text"] == "Okay! <cheer> Fan is off. <chuckles>"
-    e._get_cached_audio.assert_awaited_with("Okay! <cheer> Fan is off. <chuckles>", "")
+    assert captured["style"] == "warm, playful and sleepy"
+    assert "<breath>" not in captured["text"]
+    assert "[" not in captured["text"]
+    e._get_cached_audio.assert_awaited_with(
+        "Okay! <cheer> Fan is off. <chuckles>", "speechMetadata:warm, playful and sleepy")
     e._cache_audio.assert_awaited()
-    assert e._cache_audio.await_args.args[2] == ""
+    assert e._cache_audio.await_args.args[2] == "speechMetadata:warm, playful and sleepy"
 
 
 @pytest.mark.asyncio
