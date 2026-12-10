@@ -1258,50 +1258,57 @@ class AidenAssistant:
             plan_started_at = time.perf_counter()
             context = await self.context_manager.get_context()
 
-            llm = await self._ensure_llm_client()
-
-            # This saves a full LLM round trip (~300-800 ms) for the majority of commands.
-            if self._no_context_needed(user_text, context):
-                logger.info("⚡ Pass 1 skipped (local classifier: no system context needed)")
-                messages_direct = await self.context_manager.build_messages(
-                    user_text, context, needs_context=[]
-                )
-                ai_response = await llm.chat(messages_direct)
-                if not ai_response:
-                    logger.error(f"Empty response from {self.settings.app.llm_provider.upper()} AI (direct)")
-                    response_text = "Sorry, I couldn't process that."
-                    if source != "web_text":
-                        await self._say(response_text, "apology", source=source)
-                    return response_text
+            from src.core.fast_path import match_fast_path
+            fast_plan = match_fast_path(user_text, context)
+            if fast_plan is not None:
+                logger.info("⚡ Local fast-path matched (0 ms LLM) for %r", user_text)
+                ai_response = fast_plan
                 needs_context = []
             else:
-                # PASS 1: Ask AI what context it needs (lightweight, no system context)
-                logger.info("🧠 Pass 1: AI analyzing request...")
-                messages_pass1 = await self.context_manager.build_messages(user_text, context, needs_context=None)
-                ai_response_pass1 = await llm.chat(messages_pass1)
+                llm = await self._ensure_llm_client()
 
-                if not ai_response_pass1:
-                    logger.error(f"Empty response from {self.settings.app.llm_provider.upper()} AI (Pass 1)")
-                    response_text = "Sorry, I couldn't process that."
-                    if source != "web_text":
-                        await self._say(response_text, "apology", source=source)
-                    return response_text
-
-                needs_context = ai_response_pass1.get("needs_context", [])
-
-                if needs_context:
-                    # PASS 2: Provide requested context and get final response
-                    logger.info(f"🧠 Pass 2: Fetching {needs_context} and re-processing...")
-                    messages_pass2 = await self.context_manager.build_messages(
-                        user_text, context, needs_context=needs_context
+                # This saves a full LLM round trip (~300-800 ms) for the majority of commands.
+                if self._no_context_needed(user_text, context):
+                    logger.info("⚡ Pass 1 skipped (local classifier: no system context needed)")
+                    messages_direct = await self.context_manager.build_messages(
+                        user_text, context, needs_context=[]
                     )
-                    ai_response = await llm.chat(messages_pass2)
+                    ai_response = await llm.chat(messages_direct)
                     if not ai_response:
-                        logger.warning("Pass 2 failed, using Pass 1 response")
-                        ai_response = ai_response_pass1
+                        logger.error(f"Empty response from {self.settings.app.llm_provider.upper()} AI (direct)")
+                        response_text = "Sorry, I couldn't process that."
+                        if source != "web_text":
+                            await self._say(response_text, "apology", source=source)
+                        return response_text
+                    needs_context = []
                 else:
-                    logger.info("✅ No additional context needed")
-                    ai_response = ai_response_pass1
+                    # PASS 1: Ask AI what context it needs (lightweight, no system context)
+                    logger.info("🧠 Pass 1: AI analyzing request...")
+                    messages_pass1 = await self.context_manager.build_messages(user_text, context, needs_context=None)
+                    ai_response_pass1 = await llm.chat(messages_pass1)
+
+                    if not ai_response_pass1:
+                        logger.error(f"Empty response from {self.settings.app.llm_provider.upper()} AI (Pass 1)")
+                        response_text = "Sorry, I couldn't process that."
+                        if source != "web_text":
+                            await self._say(response_text, "apology", source=source)
+                        return response_text
+
+                    needs_context = ai_response_pass1.get("needs_context", [])
+
+                    if needs_context:
+                        # PASS 2: Provide requested context and get final response
+                        logger.info(f"🧠 Pass 2: Fetching {needs_context} and re-processing...")
+                        messages_pass2 = await self.context_manager.build_messages(
+                            user_text, context, needs_context=needs_context
+                        )
+                        ai_response = await llm.chat(messages_pass2)
+                        if not ai_response:
+                            logger.warning("Pass 2 failed, using Pass 1 response")
+                            ai_response = ai_response_pass1
+                    else:
+                        logger.info("✅ No additional context needed")
+                        ai_response = ai_response_pass1
 
             if needs_context and "running_processes" in needs_context:
                 ai_response = await self._maybe_apply_vague_close_heuristic(

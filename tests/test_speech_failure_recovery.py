@@ -235,6 +235,8 @@ async def test_bad_command_does_not_disrupt_valid_commands_in_batch(monkeypatch)
     results = await executor.execute_multiple([None, {"type": "launch_app", "params": {"name": "notepad"}}])
     assert [result["success"] for result in results] == [False, True]
     executor._handle_launch_app.assert_awaited_once()
+    if getattr(executor, "_bg_log_tasks", None):
+        await asyncio.gather(*list(executor._bg_log_tasks))
     db.log_command.assert_awaited_once()
 
 

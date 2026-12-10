@@ -47,6 +47,7 @@ class CommandExecutor:
         self.timer_scheduler = None
         self.esp32_client = None
         self.wake_word_manager = None
+        self._bg_log_tasks: set[asyncio.Task] = set()
     
     async def initialize_timer_scheduler(self):
         """Initialize timer scheduler (async)"""
@@ -161,23 +162,14 @@ class CommandExecutor:
             execution_time_ms = int((time.perf_counter() - start_time) * 1000)
             logger.info("[TIMING] Command action: %d ms | type=%s success=%s",
                         execution_time_ms, command_type, success)
-            log_started_at = time.perf_counter()
-            
-            try:
-                db = await get_db_client()
-                await db.log_command(
-                    command_type=command_type,
-                    command_data=params,
-                    success=success,
-                    error_message=error_message,
-                    execution_time_ms=execution_time_ms,
-                    conversation_id=conversation_id
-                )
-            except Exception as e:
-                logger.error(f"Error logging command: {e}")
-            finally:
-                logger.info("[TIMING] Command history save: %.0f ms | type=%s",
-                            (time.perf_counter() - log_started_at) * 1000, command_type)
+            self._schedule_command_log(
+                command_type=command_type,
+                command_data=params,
+                success=success,
+                error_message=error_message,
+                execution_time_ms=execution_time_ms,
+                conversation_id=conversation_id,
+            )
         
         return {
             "success": success,
@@ -186,6 +178,49 @@ class CommandExecutor:
             "response_data": response_data,  # ESP32 response text
             "error": error_message
         }
+
+    def _schedule_command_log(
+        self,
+        *,
+        command_type: str,
+        command_data: Dict[str, Any],
+        success: bool,
+        error_message: Optional[str],
+        execution_time_ms: int,
+        conversation_id: Optional[str],
+    ) -> None:
+        """Persist command history in the background so Neon round-trips never block execution."""
+        async def _persist() -> None:
+            log_started_at = time.perf_counter()
+            try:
+                db = await get_db_client()
+                await db.log_command(
+                    command_type=command_type,
+                    command_data=command_data,
+                    success=success,
+                    error_message=error_message,
+                    execution_time_ms=execution_time_ms,
+                    conversation_id=conversation_id,
+                )
+            except Exception as exc:
+                logger.error(f"Error logging command: {exc}")
+            finally:
+                logger.info(
+                    "[TIMING] Command history save (bg): %.0f ms | type=%s",
+                    (time.perf_counter() - log_started_at) * 1000,
+                    command_type,
+                )
+
+        try:
+            task = asyncio.create_task(_persist())
+            tasks = getattr(self, "_bg_log_tasks", None)
+            if tasks is None:
+                tasks = set()
+                self._bg_log_tasks = tasks
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+        except RuntimeError:
+            pass
     
     async def execute_multiple(
         self,
