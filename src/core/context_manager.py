@@ -191,27 +191,19 @@ class ContextManager:
                 
             context["history"].append({"role": "assistant", "content": json.dumps(assistant_payload)})
 
-            # If history exceeds threshold, summarize older part and keep recent tail
+            # If history exceeds threshold, apply instant heuristic summary now and
+            # refine with AI in the background so the user's turn is never blocked.
+            bg_summary_payload = None
             if len(context["history"]) >= self._summary_after_messages:
-                logger.info(f"[CONTEXT] History exceeded threshold ({self._summary_after_messages}), triggering summarization...")
-                # Split into older block and recent tail we want to keep verbatim
+                logger.info(f"[CONTEXT] History exceeded threshold ({self._summary_after_messages}), scheduling background summarization...")
                 tail = context["history"][-self._history_keep_after_summary:]
-                head = context["history"][:-self._history_keep_after_summary]
-                logger.debug(f"[CONTEXT] Summarizing {len(head)} messages, keeping {len(tail)} recent")
-                # Build/update summary from head and any existing summary
+                head = list(context["history"][:-self._history_keep_after_summary])
                 existing_summary = context.get("summary", "") or ""
-                try:
-                    new_summary = await self._ai_summarize(head, existing_summary)
-                    if not new_summary:
-                        logger.debug("[CONTEXT] AI summarization returned empty, using heuristic fallback")
-                        new_summary = self._summarize_messages(head, existing_summary)
-                except Exception as e:
-                    logger.debug(f"[CONTEXT] AI summarization failed: {e}, using heuristic fallback")
-                    new_summary = self._summarize_messages(head, existing_summary)
-                # Store summary and shrink history to tail only
-                context["summary"] = new_summary[: self._summary_max_chars]
+                heuristic = self._summarize_messages(head, existing_summary)
+                context["summary"] = heuristic[: self._summary_max_chars]
                 context["history"] = tail
-                logger.info(f"[CONTEXT] Summarization complete: summary length={len(context['summary'])}, history now={len(context['history'])} messages")
+                bg_summary_payload = (head, existing_summary)
+                logger.info(f"[CONTEXT] Fast summary applied: length={len(context['summary'])}, history now={len(context['history'])} messages")
 
             # Ensure hard cap to avoid runaway growth (defensive: max 6 messages = 3 exchanges)
             context["history"] = context["history"][-self._history_keep_after_summary:]
@@ -258,9 +250,45 @@ class ContextManager:
             ))
             
             logger.debug(f"Updated context for conversation {conversation_id}")
-            
+
+            if bg_summary_payload is not None:
+                head_msgs, prev_summary = bg_summary_payload
+                self._schedule_background_summary(conversation_id, head_msgs, prev_summary)
+
         except Exception as e:
             logger.error(f"Error updating context: {e}")
+
+    def _schedule_background_summary(
+        self,
+        conversation_id: str,
+        head_messages: list,
+        existing_summary: str,
+    ) -> None:
+        """Refine the heuristic summary with the LLM in the background."""
+        import asyncio
+
+        if not hasattr(self, "_bg_summary_tasks"):
+            self._bg_summary_tasks = set()
+
+        async def _refine() -> None:
+            try:
+                refined = await self._ai_summarize(head_messages, existing_summary)
+                if not refined:
+                    return
+                latest = await self.get_context(conversation_id)
+                latest["summary"] = refined[: self._summary_max_chars]
+                redis = await get_redis_client()
+                await redis.set_context(conversation_id, latest)
+                logger.info(f"[CONTEXT] Background AI summary refined (length={len(latest['summary'])})")
+            except Exception as exc:
+                logger.debug(f"[CONTEXT] Background AI summary skipped: {exc}")
+
+        try:
+            task = asyncio.create_task(_refine())
+            self._bg_summary_tasks.add(task)
+            task.add_done_callback(self._bg_summary_tasks.discard)
+        except RuntimeError:
+            pass
             
     async def inject_assistant_message(
         self,
