@@ -20,6 +20,12 @@ function Probe() { api = useLiveSession(); return null }
 beforeEach(() => {
   jest.useFakeTimers()
   contexts = []; sockets = []; nodes = []; streams = []; amp = 0
+  delete window.__TAURI_INTERNALS__
+  delete window.__TAURI__
+  delete window.__AIDEN_DESKTOP__
+  delete window.__AIDEN_API_ORIGIN__
+  delete window.__AIDEN_WS_ORIGIN__
+  delete window.__AIDEN_ORIGIN_RESOLVED__
   media = {
     getUserMedia: jest.fn(async () => makeStream('Microphone (Realtek Audio)')),
     enumerateDevices: jest.fn(async () => []),
@@ -45,7 +51,7 @@ beforeEach(() => {
   global.AudioWorkletNode = class { constructor() { this.port = {}; this.disconnect = jest.fn(); nodes.push(this) } }
   global.WebSocket = class {
     static OPEN = 1
-    constructor() { this.readyState = 1; this.send = jest.fn(); this.close = jest.fn(); sockets.push(this) }
+    constructor(url) { this.url = url; this.readyState = 1; this.send = jest.fn(); this.close = jest.fn(); sockets.push(this) }
   }
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
   act(() => root.render(<Probe />))
@@ -57,6 +63,12 @@ afterEach(() => {
   global.AudioWorkletNode = originals.AudioWorkletNode
   global.WebSocket = originals.WebSocket
   delete navigator.mediaDevices
+  delete window.__TAURI_INTERNALS__
+  delete window.__TAURI__
+  delete window.__AIDEN_DESKTOP__
+  delete window.__AIDEN_API_ORIGIN__
+  delete window.__AIDEN_WS_ORIGIN__
+  delete window.__AIDEN_ORIGIN_RESOLVED__
 })
 
 const begin = (options = {}) => act(async () => { await api.start({ model: 'm', voice: 'v', ...options }) })
@@ -235,4 +247,19 @@ test('restarting soon after an early end does not inherit the old session watchd
   await advance(1500)
   expect(api.micWarning).toContain("hasn't heard you yet")
   expect(api.micWarning).not.toContain('No microphone audio')
+})
+
+test('desktop mode resolves custom API_PORT before opening the Live WebSocket', async () => {
+  const invoke = jest.fn().mockResolvedValue({
+    http_origin: 'http://127.0.0.1:5055',
+    ws_origin: 'ws://127.0.0.1:5055',
+    port: 5055,
+  })
+  window.__TAURI_INTERNALS__ = { invoke }
+
+  await begin()
+
+  expect(invoke).toHaveBeenCalledWith('desktop_get_backend_origin', {})
+  expect(sockets).toHaveLength(1)
+  expect(sockets[0].url).toBe('ws://127.0.0.1:5055/api/v1/live/ws')
 })

@@ -1,15 +1,26 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import {
+  applyBackendOrigin,
+  backendHttpOrigin,
+  backendWsOrigin,
+  ensureBackendOrigin,
+  isBackendOriginReady,
+  isDesktopApp,
+  onDesktopEvent,
+} from '../lib/desktop'
 
-const getWsUrl = () => {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const host = window.location.hostname;
-  const portStr = window.location.port ? `:${window.location.port}` : '';
-  return `${protocol}//${host}${portStr}/api/v1/ws`;
-};
+const getWsUrl = () => `${backendWsOrigin()}/api/v1/ws`
 
 const withExpiry = item => ({ ...item, expiresAt: Date.now() + (item.ttl || 0) * 1000 })
 
-export const useWebSocket = (url = getWsUrl()) => {
+export const useWebSocket = (url) => {
+  const hasExplicitUrl = typeof url === 'string' && url.length > 0
+  const [activeUrl, setActiveUrl] = useState(() => {
+    if (hasExplicitUrl) return url
+    if (isDesktopApp() && !isBackendOriginReady()) return null
+    return getWsUrl()
+  })
+  const [reconnectSeq, setReconnectSeq] = useState(0)
   const [connected, setConnected] = useState(false)
   const [messages, setMessages] = useState([])
   const [voiceActivity, setVoiceActivity] = useState({ status: 'idle', speaking: false })
@@ -20,16 +31,16 @@ export const useWebSocket = (url = getWsUrl()) => {
   const [boosterUpdate, setBoosterUpdate] = useState(null)
   const [confirmations, setConfirmations] = useState([])
   const [audioBlocked, setAudioBlocked] = useState(false)
-  const [audioEnabled, setAudioEnabled] = useState(true)
+  const [audioEnabled, setAudioEnabled] = useState(() => !isDesktopApp())
   const [audioError, setAudioError] = useState('')
-  const audioEnabledRef = useRef(true)
+  const audioEnabledRef = useRef(!isDesktopApp())
   const playerRef = useRef(null)
   const audioRef = useRef(null)
   const audioQueueRef = useRef([])
 
   // Reuse the element enabled by the microphone's user gesture, including on Safari.
   const unlockAudio = useCallback(() => {
-    if (!audioEnabledRef.current) return
+    if (isDesktopApp() || !audioEnabledRef.current) return
     if (audioRef.current) { audioRef.current.play().catch(() => setAudioBlocked(true)); return }
     if (playerRef.current) return
     const audio = new Audio('data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
@@ -127,11 +138,50 @@ export const useWebSocket = (url = getWsUrl()) => {
   const reconnectAttemptsRef = useRef(0)
   const isConnectingRef = useRef(false)
   const shouldReconnectRef = useRef(true)
-  const urlRef = useRef(url)
-  
+  const urlRef = useRef(activeUrl)
+
   useEffect(() => {
-    urlRef.current = url
-  }, [url])
+    if (hasExplicitUrl) {
+      setActiveUrl(url)
+      return undefined
+    }
+    if (!isDesktopApp()) {
+      setActiveUrl(getWsUrl())
+      return undefined
+    }
+
+    let cancelled = false
+    const unlisten = onDesktopEvent((detail) => {
+      if (detail?.type === 'backend-origin-ready') {
+        if (detail.http_origin || detail.ws_origin) {
+          applyBackendOrigin(detail, { emit: false })
+        }
+        if (!cancelled) {
+          setActiveUrl(getWsUrl())
+          if (detail.reason === 'restart') {
+            setReconnectSeq((seq) => seq + 1)
+          }
+        }
+      }
+    })
+
+    if (isBackendOriginReady()) {
+      setActiveUrl(getWsUrl())
+    } else {
+      ensureBackendOrigin().then(() => {
+        if (!cancelled) setActiveUrl(getWsUrl())
+      })
+    }
+
+    return () => {
+      cancelled = true
+      unlisten()
+    }
+  }, [hasExplicitUrl, url])
+
+  useEffect(() => {
+    urlRef.current = activeUrl
+  }, [activeUrl])
 
   const connect = useCallback(() => {
     // Don't connect if we shouldn't reconnect (component unmounted)
@@ -198,7 +248,7 @@ export const useWebSocket = (url = getWsUrl()) => {
           switch (data.type) {
             case 'connected':
               // A phone that was asleep may have missed a request that is still waiting for Confirm.
-              fetch('/api/v1/confirmations').then(response => response.json()).then(result => {
+              fetch(`${backendHttpOrigin()}/api/v1/confirmations`).then(response => response.json()).then(result => {
                 if (Array.isArray(result?.confirmations)) setConfirmations(result.confirmations.map(withExpiry))
               }).catch(() => {})
               break
@@ -252,7 +302,8 @@ export const useWebSocket = (url = getWsUrl()) => {
               break
               
             case 'tts_audio':
-              if (data.data?.audio_uri && audioEnabledRef.current) {
+              // Desktop WebView2 runs on the same PC as the Python TTS engine; never double-play local or phone audio here.
+              if (!isDesktopApp() && data.data?.audio_uri && audioEnabledRef.current) {
                 audioQueueRef.current.push(data.data)
                 playNextAudio()
               }
@@ -281,8 +332,20 @@ export const useWebSocket = (url = getWsUrl()) => {
     }
   }, [playNextAudio])
 
+  useEffect(() => () => {
+    audioRef.current?.reportEnd?.()
+    audioRef.current?.pause()
+    playerRef.current?.pause()
+    playerRef.current = null
+    audioRef.current = null
+    audioQueueRef.current = []
+  }, [])
+
   useEffect(() => {
+    if (!activeUrl) return undefined
+    urlRef.current = activeUrl
     shouldReconnectRef.current = true
+    reconnectAttemptsRef.current = 0
     connect()
 
     const heartbeat = setInterval(() => {
@@ -293,12 +356,6 @@ export const useWebSocket = (url = getWsUrl()) => {
 
     return () => {
       shouldReconnectRef.current = false
-      audioRef.current?.reportEnd?.()
-      audioRef.current?.pause()
-      playerRef.current?.pause()
-      playerRef.current = null
-      audioRef.current = null
-      audioQueueRef.current = []
       clearInterval(heartbeat)
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current)
@@ -313,7 +370,7 @@ export const useWebSocket = (url = getWsUrl()) => {
         wsRef.current = null
       }
     }
-  }, [connect])
+  }, [activeUrl, reconnectSeq, connect])
 
   const sendMessage = useCallback((type, data) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {

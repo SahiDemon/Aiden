@@ -1,11 +1,21 @@
-const API_BASE = '/api/v1'
+import {
+  backendHttpOrigin,
+  ensureBackendOrigin,
+  isBackendOriginReady,
+  isDesktopApp,
+} from './desktop'
+
+const getApiBase = () => `${backendHttpOrigin()}/api/v1`
 
 class ApiClient {
-  constructor() {
-    this.baseUrl = API_BASE
+  get baseUrl() {
+    return getApiBase()
   }
 
   async request(endpoint, options = {}) {
+    if (isDesktopApp() && !isBackendOriginReady()) {
+      await ensureBackendOrigin()
+    }
     const url = `${this.baseUrl}${endpoint}`
     const config = {
       headers: {
@@ -41,6 +51,9 @@ class ApiClient {
 
   // Resolves to an audio Blob played in the browser; errors carry the server's JSON message.
   async previewSpeech(body, { signal } = {}) {
+    if (isDesktopApp() && !isBackendOriginReady()) {
+      await ensureBackendOrigin()
+    }
     const response = await fetch(`${this.baseUrl}/speech/preview`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -76,9 +89,11 @@ class ApiClient {
   }
 
   async sendMessage(message, isVoice = false, clientMessageId) {
+    // Desktop Voice Studio runs on the PC itself, so route spoken replies through the single local TTS engine.
+    const source = isVoice && isDesktopApp() ? 'local' : 'web'
     return this.request('/conversation/message', {
       method: 'POST',
-      body: JSON.stringify({ message, input_type: isVoice ? 'voice' : 'text', source: 'web', client_message_id: clientMessageId }),
+      body: JSON.stringify({ message, input_type: isVoice ? 'voice' : 'text', source, client_message_id: clientMessageId }),
     })
   }
 
@@ -275,6 +290,45 @@ class ApiClient {
     return this.request('/booster/protected', {
       method: 'PUT',
       body: JSON.stringify({ protected_extras: protectedExtras }),
+    })
+  }
+
+  // Desktop shell & first-run setup
+  async getStartupStatus() {
+    return this.request('/startup/status')
+  }
+
+  async getDesktopSettings() {
+    return this.request('/desktop/settings')
+  }
+
+  async updateDesktopSettings(updates) {
+    return this.request('/desktop/settings', {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    })
+  }
+
+  async getSetupStatus() {
+    return this.request('/setup/status')
+  }
+
+  async saveSetupEnv(payload) {
+    return this.request('/setup/env', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  }
+
+  async downloadVoskModel() {
+    return this.request('/setup/download-vosk', {
+      method: 'POST',
+    })
+  }
+
+  async toggleWakeWord() {
+    return this.request('/system/wake-word/toggle', {
+      method: 'POST',
     })
   }
 }

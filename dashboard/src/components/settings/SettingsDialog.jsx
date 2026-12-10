@@ -26,11 +26,13 @@ import {
 } from '../ui/select'
 import SpeechPanel from './SpeechPanel'
 import PasskeyPanel from './PasskeyPanel'
+import ApplicationSettingsPanel from './ApplicationSettingsPanel'
 import api from '../../lib/api'
 import useTheme, { themes } from '../../hooks/useTheme'
 
 const sections = [
   { id: 'appearance', label: 'Appearance' },
+  { id: 'application', label: 'Application' },
   { id: 'overview', label: 'Overview' },
   { id: 'ai', label: 'AI & Models' },
   { id: 'prompts', label: 'Prompts' },
@@ -119,12 +121,12 @@ const TextInput = ({ value, onChange, type = 'text', placeholder }) => (
   />
 )
 
-const SettingsDialog = ({ open, onOpenChange }) => {
+const SettingsDialog = ({ open, onOpenChange, initialSection, onDesktopSettingsChange }) => {
   const [settings, setSettings] = useState(null)
   const [savedSettings, setSavedSettings] = useState(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [activeSection, setActiveSection] = useState('appearance')
+  const [activeSection, setActiveSection] = useState(initialSection || 'appearance')
   const { theme, setTheme } = useTheme()
   const [loadError, setLoadError] = useState('')
   const [search, setSearch] = useState('')
@@ -138,9 +140,10 @@ const SettingsDialog = ({ open, onOpenChange }) => {
 
   useEffect(() => {
     if (open) {
+      if (initialSection) setActiveSection(initialSection)
       void fetchSettings()
     }
-  }, [open])
+  }, [open, initialSection])
 
   useEffect(() => {
     const provider = settings?.app?.llm_provider
@@ -306,6 +309,8 @@ const SettingsDialog = ({ open, onOpenChange }) => {
                   </div>
                   <div className="appearance-note"><MonitorIcon /><div><strong>Just right on every screen.</strong><p>The theme applies immediately and is saved on this browser. It won’t change your PC, voice, or AI settings.</p></div></div>
                 </section>
+              ) : activeSection === 'application' ? (
+                <ApplicationSettingsPanel onDesktopSettingsChange={onDesktopSettingsChange} />
               ) : activeSection === 'security' ? (
                 <PasskeyPanel />
               ) : loadError ? <div role="alert" className="settings-load-error">{loadError}<Button onClick={fetchSettings}>Reload settings</Button></div> : loading || !settings ? (
