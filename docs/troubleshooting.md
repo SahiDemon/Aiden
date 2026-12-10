@@ -13,7 +13,7 @@ Start with `.\run_aiden.ps1 -Debug` and inspect `logs/`. Share only redacted err
 | Microphone not detected | Enable Windows microphone access; run `scripts/list_stt_devices.py`, then set your input index/name. Remove an old USB device name when changing hardware. |
 | Wake phrase misses or false triggers | Check the selected engine, model phrase, model path, background audio, energy/VAD thresholds, and debounce. Use the wake-word guides for controlled tuning. |
 | Vosk model missing | Rerun setup without `-SkipModel`, or download/extract the English model to the path in `.env`. Custom models remain your responsibility. |
-| Overlay does not appear | In `overlay`, run `npm ci` and `npm run build:app`; verify the backend is listening and `/api/v1/ws` connects. |
+| Voice overlay does not appear | It is part of the desktop app only. Check **Settings → Application → Show voice overlay**, then **Restart engine**; logs are in `%APPDATA%\Aiden\logs\aiden.log`. |
 | Spotify/Jellyfin does not resume | Confirm credentials and a controllable playback session. Disappearing or unsupported sessions cannot be resumed; inspect media logs. |
 | ESP32/UPS warnings on a new machine | Leave those integrations disabled until their addresses/log paths are configured. |
 | Cloudflare says no MFA methods | Cloudflare account MFA and Access application MFA have separate enrollment. Configure the Access App Launcher and enroll Access MFA for the relevant identity. |

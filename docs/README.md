@@ -30,6 +30,6 @@ Start with [Windows setup](setup.md), then use [configuration](configuration.md)
 - [Wake-word debugging](guides/wake-word/debugging.md)
 - [Wake-word diagnostic toolkit](guides/wake-word/solution-summary.md)
 - [Dashboard development](../dashboard/README.md)
-- [Overlay development](../overlay/README.md)
+- [Desktop app build](../scripts/release/README.md)
 
 The wake-word guides describe specialized tuning workflows. Start with the default Vosk setup before collecting audio or training a custom model. Local model paths, thresholds, hardware addresses, and credentials are specific to each installation.

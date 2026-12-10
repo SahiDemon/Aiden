@@ -32,7 +32,6 @@ Allow time and disk space for audio/ML dependencies, including PyTorch. A failed
 | Switch | Purpose |
 | --- | --- |
 | `-Dev` | Include pytest and development tools |
-| `-IncludeOverlay` | Install and compile the optional desktop overlay without packaging an installer |
 | `-SkipModel` | Use an already provisioned/custom wake-word model; configure its path yourself |
 | `-SkipDashboard` | Skip Node/dashboard installation for backend-only development; the standard launcher still needs a dashboard build |
 | `-CheckOnly` | Check prerequisites with no installation changes |
@@ -53,13 +52,7 @@ Database tables are created when the app connects at startup. The installer does
 
 Open [the local dashboard](http://localhost:5000). Check the console for database, Redis, and microphone connection errors. Start with “What time is it?” or “Open Notepad”, then confirm voice status and dashboard updates. For normal tray use, run `.\run_aiden.ps1`. Use the tray’s Exit action or `.\stop_aiden.ps1` when intentionally stopping the app.
 
-The optional overlay starts automatically when its compiled assets and Electron dependencies are present. To add it later:
-
-```powershell
-cd overlay
-npm ci
-npm run build:app
-```
+Running from scripts gives you the backend, tray icon and dashboard. The splash and voice overlay are part of the desktop app; install it from the [latest release](https://github.com/SahiDemon/Aiden/releases/latest) or build it (below).
 
 ## Update an existing installation
 
@@ -71,7 +64,7 @@ git pull --ff-only
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-An existing `.env` is preserved. Compare newly documented options with `.env.example` rather than replacing your credentials. Rebuild the overlay if you use it. Models, dependencies, caches, and builds stay local and are intentionally absent from Git.
+An existing `.env` is preserved. Compare newly documented options with `.env.example` rather than replacing your credentials. Models, dependencies, caches, and builds stay local and are intentionally absent from Git.
 
 ## Optional Windows tools
 
@@ -79,4 +72,4 @@ NirCmd supports additional audio/display actions; ClickMonitorDDC supports compa
 
 ## Packaged releases
 
-`scripts/release/build_release.ps1` builds the dashboard, PyInstaller backend, and Electron installer. Release output contains the blank `.env.example` template as `.env`, including when reusing an existing backend build. Configure credentials after installation. `scripts/release/build_exe.ps1` is a personal/local executable workflow that can copy your `.env`; do not redistribute that output. See the [release guide](../scripts/release/README.md) and [security](../SECURITY.md).
+`scripts/release/build_desktop.ps1` builds the dashboard, the PyInstaller backend sidecar and the Tauri desktop app, then packages `dist\release\Aiden-Setup.exe`. It needs Rust (stable, MSVC) and Node.js, and fails the build if any `.env`, API key pattern, passkey or personal config, or wake-word model ends up in the bundle. The installed app keeps its data in `%APPDATA%\Aiden`; `scripts/windows/setup_owner_desktop.ps1` copies an existing source install's `.env`, passkeys and models there. `scripts/release/build_exe.ps1` is a personal/local executable workflow that can copy your `.env`; do not redistribute that output. See the [release guide](../scripts/release/README.md) and [security](../SECURITY.md).

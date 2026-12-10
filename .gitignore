@@ -78,7 +78,6 @@ coverage/
 /src/temp/
 .cache/
 .build-tmp/
-.electron-builder-cache/
 
 # Local TLS/tunnel tooling and generated credentials
 .local/
@@ -99,7 +98,6 @@ system_context_cache.json
 .mypy_cache/
 .ruff_cache/
 *.tsbuildinfo
-overlay/dist-electron/
 tools/*.exe
 tools/ClickMonitorDDC.xml
 process_context.json

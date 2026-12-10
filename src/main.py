@@ -195,7 +195,6 @@ hotkey_listener: Optional[object] = None
 toggle_hotkey_listener: Optional[object] = None
 stop_listening_hotkey_listener: Optional[object] = None
 api_server_task: Optional[asyncio.Task] = None
-overlay_launcher: Optional[object] = None
 ups_monitor: Optional[object] = None
 media_idle_monitor: Optional[object] = None
 game_watcher: Optional[object] = None
@@ -482,7 +481,7 @@ def _start_parent_watchdog(parent_pid: int, loop: asyncio.AbstractEventLoop) -> 
 
 async def initialize_services():
     """Initialize all Aiden services"""
-    global assistant, wake_word_detector, wake_word_manager, hotkey_listener, toggle_hotkey_listener, stop_listening_hotkey_listener, api_server_task, overlay_launcher, ups_monitor, media_idle_monitor, cloudflare_tunnel_process, main_loop, voice_pipeline_ready
+    global assistant, wake_word_detector, wake_word_manager, hotkey_listener, toggle_hotkey_listener, stop_listening_hotkey_listener, api_server_task, ups_monitor, media_idle_monitor, cloudflare_tunnel_process, main_loop, voice_pipeline_ready
     
     # Store the main event loop for thread-safe async calls
     main_loop = asyncio.get_running_loop()
@@ -762,22 +761,6 @@ async def initialize_services():
         stop_listening_hotkey_listener.start()
         logger.info(f"✅ Stop-listening hotkey: {stop_listening_hotkey_listener.hotkey_combo['str']}")
         
-        # 5. Start overlay (if built and not hosted inside Tauri desktop shell)
-        if _DESKTOP_HOST or os.getenv("AIDEN_EMBEDDED_OVERLAY") == "1":
-            logger.info("Desktop host active; skipping separate Electron overlay launch.")
-        else:
-            logger.info("Starting overlay...")
-            try:
-                from src.utils.overlay_launcher import get_overlay_launcher
-                overlay_launcher = get_overlay_launcher()
-                if overlay_launcher.is_overlay_built():
-                    overlay_launcher.start()
-                    logger.info("✅ Overlay started")
-                else:
-                    logger.warning("⚠️ Overlay not built - skipping. Run 'npm run build' in overlay directory to enable.")
-            except Exception as e:
-                logger.warning(f"Could not start overlay: {e}")
-        
         # 5.5. Start UPS monitoring (if enabled)
         if settings.ups.enabled:
             logger.info("Initializing UPS power monitoring...")
@@ -836,7 +819,6 @@ async def initialize_services():
         logger.info(f"  Toggle wake-word: {toggle_hotkey_listener.hotkey_combo['str'] if toggle_hotkey_listener else settings.app.toggle_hotkey}")
         logger.info(f"  Stop listening  : {stop_listening_hotkey_listener.hotkey_combo['str'] if stop_listening_hotkey_listener else settings.app.stop_listening_hotkey}")
         logger.info(f"  Dashboard       : http://{settings.api.host}:{settings.api.port}")
-        logger.info(f"  Overlay         : {'Running' if overlay_launcher and overlay_launcher.process else 'Not running'}")
         logger.info(f"  UPS Monitor     : {'Running' if ups_monitor and ups_monitor.running else 'Not running'}")
         logger.info(f"  Media Idle Mon  : {'Running' if media_idle_monitor and media_idle_monitor.running else 'Not running'}")
         logger.info("=" * 70)
@@ -855,17 +837,13 @@ async def initialize_services():
 
 async def cleanup():
     """Cleanup all services"""
-    global wake_word_detector, hotkey_listener, toggle_hotkey_listener, stop_listening_hotkey_listener, api_server_task, overlay_launcher, ups_monitor, media_idle_monitor, game_watcher, cloudflare_tunnel_process
+    global wake_word_detector, hotkey_listener, toggle_hotkey_listener, stop_listening_hotkey_listener, api_server_task, ups_monitor, media_idle_monitor, game_watcher, cloudflare_tunnel_process
     
     logger.info("=" * 70)
     logger.info("SHUTTING DOWN AIDEN")
     logger.info("=" * 70)
     
     try:
-        if overlay_launcher:
-            logger.info("Stopping overlay...")
-            overlay_launcher.stop()
-        
         if wake_word_detector:
             logger.info("Stopping wake word detector...")
             wake_word_detector.stop()
