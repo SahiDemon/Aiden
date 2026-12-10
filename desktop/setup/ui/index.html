@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aiden Setup</title>
+    <link rel="stylesheet" href="./setup.css" />
+  </head>
+  <body>
+    <main id="setup" class="setup" data-stage="intro">
+      <section id="card" class="card">
+        <canvas id="silk" class="silk" aria-hidden="true"></canvas>
+        <div class="vignette" aria-hidden="true"></div>
+
+        <header class="chrome">
+          <span class="chrome-title"><i class="chrome-dot"></i>Aiden Setup</span>
+          <div class="chrome-actions">
+            <button id="btn-min" class="icon-btn" type="button" aria-label="Minimize">
+              <svg viewBox="0 0 12 12"><path d="M2.5 6h7" /></svg>
+            </button>
+            <button id="btn-close" class="icon-btn" type="button" aria-label="Close">
+              <svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="emblem" aria-hidden="true">
+          <i id="flash" class="flash"></i>
+          <i id="bloom" class="bloom"></i>
+          <div id="orbit" class="orbit"></div>
+          <svg id="ring" class="ring" viewBox="0 0 160 160">
+            <defs>
+              <linearGradient id="ring-gold" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#f3dca6" />
+                <stop offset="0.55" stop-color="#d3b071" />
+                <stop offset="1" stop-color="#a8854a" />
+              </linearGradient>
+            </defs>
+            <circle class="ring-track" cx="80" cy="80" r="70" />
+            <circle id="ring-comet" class="ring-comet" cx="80" cy="80" r="70" />
+            <circle id="ring-fill" class="ring-fill" cx="80" cy="80" r="70" />
+          </svg>
+          <div id="mark" class="mark">
+            <span class="mark-letter">a</span>
+            <i id="sheen" class="mark-sheen"></i>
+          </div>
+          <i id="spark" class="spark"></i>
+        </div>
+
+        <div class="copy" aria-live="polite">
+          <h1 id="title" class="title">&nbsp;</h1>
+          <p id="detail" class="detail">&nbsp;</p>
+        </div>
+
+        <ol id="rail" class="rail" aria-hidden="true">
+          <li class="rail-line"><i id="rail-fill"></i></li>
+          <li class="rail-step" data-step="0"><b></b><span>Prepare</span></li>
+          <li class="rail-step" data-step="1"><b></b><span>Download</span></li>
+          <li class="rail-step" data-step="2"><b></b><span>Install</span></li>
+          <li class="rail-step" data-step="3"><b></b><span>Launch</span></li>
+        </ol>
+
+        <div id="problem" class="panel problem" hidden>
+          <p id="problem-text" class="panel-text"></p>
+          <div class="panel-row">
+            <button id="btn-retry" class="btn primary" type="button">Try again</button>
+            <button id="btn-log" class="btn" type="button">Open log</button>
+            <button id="btn-full" class="btn" type="button">Full installer</button>
+          </div>
+        </div>
+
+        <div id="confirm" class="panel confirm" hidden>
+          <p class="panel-text">Stop setting up Aiden? Nothing has been installed yet.</p>
+          <div class="panel-row">
+            <button id="btn-keep" class="btn primary" type="button">Keep going</button>
+            <button id="btn-stop" class="btn" type="button">Cancel setup</button>
+          </div>
+        </div>
+
+        <p id="toast" class="toast" hidden>Almost done. Setup closes by itself in a moment.</p>
+      </section>
+    </main>
+    <script src="./setup.js"></script>
+  </body>
+</html>
