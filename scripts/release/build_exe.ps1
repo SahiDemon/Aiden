@@ -3,6 +3,7 @@ param([switch]$RunAfterBuild)
 $ErrorActionPreference = "Stop"
 $scriptDir = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $scriptDir
+. (Join-Path $PSScriptRoot "build_env.ps1")
 
 $pythonExe = Join-Path $scriptDir ".venv\Scripts\python.exe"
 if (-not (Test-Path $pythonExe)) {
