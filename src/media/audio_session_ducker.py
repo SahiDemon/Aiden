@@ -167,6 +167,42 @@ class AudioSessionDucker:
         """Release only Aiden-owned mutes, even if startup lost its state dict."""
         self.restore_after_listening({"muted_sessions": list(self._muted_by_aiden)})
 
+    def unmute_process(self, process_name: str) -> bool:
+        """Ensure any Windows WASAPI audio session for process_name is unmuted."""
+        if not self._available():
+            return False
+        target = (process_name or "").strip().lower()
+        if not target:
+            return False
+        try:
+            sessions = AudioUtilities.GetAllSessions()
+        except Exception as exc:
+            logger.debug(f"Could not enumerate audio sessions to unmute {target}: {exc}")
+            return False
+
+        unmuted_any = False
+        for session in sessions:
+            try:
+                process = session.Process
+                if not process:
+                    continue
+                if process.name().lower() != target:
+                    continue
+                simple_volume = session.SimpleAudioVolume
+                if simple_volume.GetMute():
+                    simple_volume.SetMute(0, None)
+                    logger.info(f"Unmuted app audio session: {target} ({process.pid})")
+                    unmuted_any = True
+            except Exception:
+                continue
+
+        if unmuted_any:
+            self._muted_by_aiden = [
+                item for item in self._muted_by_aiden
+                if str(item.get("process_name", "")).lower() != target
+            ]
+        return unmuted_any
+
 
 _audio_session_ducker: Optional[AudioSessionDucker] = None
 

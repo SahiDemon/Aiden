@@ -271,21 +271,18 @@ class MediaRouter:
         controller = getattr(self, "browser_controller", None)
         if controller is not None and hasattr(controller, "get_playback_candidates"):
             try:
-                state["browser_candidates"] = await asyncio.wait_for(controller.get_playback_candidates(), 1.0)
+                state["browser_candidates"] = await asyncio.wait_for(controller.get_playback_candidates(), 0.25)
             except Exception as exc:
                 logger.debug("Pre-listening browser context unavailable: %s", exc)
 
-        # Muting is local and immediate. Once Spotify's desktop audio is muted,
-        # its network pause can finish while capture is already running.
+        # Muting is local and immediate. Once any active local app audio is muted,
+        # remote/browser pause calls finish in the background while capture starts immediately.
         try:
             state["muted_app_sessions"] = get_audio_session_ducker().duck_for_listening()
         except Exception as exc:
             logger.debug("App-session ducking skipped: %s", exc)
-        spotify_muted = any(
-            item.get("process_name", "").lower() == "spotify.exe"
-            for item in state["muted_app_sessions"].get("muted_sessions", [])
-        )
-        if spotify_muted:
+        any_local_muted = bool(state["muted_app_sessions"].get("muted_sessions"))
+        if any_local_muted:
             state["pause_task"] = asyncio.create_task(self._duck_media_for_listening(state))
             if not hasattr(self, "_listening_pause_tasks"):
                 self._listening_pause_tasks = set()
@@ -707,6 +704,12 @@ class MediaRouter:
                         return False, error or {"type": "spotify", "message": f"Could not find device '{device_name}'."}
             
             device_id = device["id"] if device else None
+
+            if action in {"play", "resume", "play_track", "play_playlist", "play_liked_songs", "unmute"}:
+                try:
+                    get_audio_session_ducker().unmute_process("spotify.exe")
+                except Exception as exc:
+                    logger.debug(f"Could not unmute spotify.exe before playback: {exc}")
 
             if action in ("play", "resume"):
                 playback = await self.spotify_client.get_current_playback()

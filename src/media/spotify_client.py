@@ -264,8 +264,18 @@ class SpotifyClient:
         data = token_response.json()
         
         self._apply_token_payload(data)
-        
-        await get_tts_engine().speak(expressionize("Got it. Signed in, playing your music now.", "success"))
+
+        tts = get_tts_engine()
+        still_talking = bool(
+            getattr(tts, "is_processing", False)
+            or (getattr(tts, "audio_queue", None) is not None and not tts.audio_queue.empty())
+        )
+        if still_talking:
+            # Cut off the stale "opening the browser..." prompt when OAuth auto-completes quickly.
+            tts.stop()
+            await tts.speak(expressionize("Oh, got it — signed in, playing your music now.", "success"))
+        else:
+            await tts.speak(expressionize("Got it. Signed in, playing your music now.", "success"))
         logger.info("Interactive Spotify authorization complete.")
 
     async def _api_request(
