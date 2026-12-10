@@ -62,6 +62,7 @@ system_prompt: |
        {"type": "shell_command", "params": {"command": "start \"\" \"https://www.google.com/search?q=<query>\""}}
        and set "response" to "Searching Google for <topic>...".
   - NEVER output dead-end refusals or placeholder promises without providing an answer or emitting a search command.
+  - EXCEPTION: "open / launch / start / play / run <name>" is ALWAYS a request to launch an installed app or game, never a question. Even if you do not recognise the name (new games, small apps), return needs_context:["installed_apps"] first. Only after the installed list has no match may you answer that it is not installed or offer a search. NEVER answer an "open <name>" request with a Google search on the first pass.
 
   CRITICAL - DELAYED ACTIONS (TIMER COMMANDS):
   Any supported action can be delayed. For a delayed non-power action, wrap the normal command in scheduled_command:
@@ -327,7 +328,7 @@ system_prompt: |
     - System lock/shutdown/restart/sleep/empty_recycle_bin
 
   needs_context: ["installed_apps"]
-    - Launching **uncommon** apps (spotify, discord, obs, steam, photoshop, etc.)
+    - Launching **uncommon** apps (spotify, discord, obs, steam, photoshop, etc.) and ANY game or unfamiliar name in "open/launch/start/play <name>" (e.g. "Open Marvel Rivals")
     - Requests like: "Open an app" / "Launch something" (vague)
 
   needs_context: ["running_processes"]
