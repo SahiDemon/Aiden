@@ -89,7 +89,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=[str(project_root / "overlay" / "public" / "icon.ico")],
+    icon=[str(project_root / "desktop" / "src-tauri" / "icons" / "icon.ico")],
 )
 
 coll = COLLECT(
