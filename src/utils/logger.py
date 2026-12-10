@@ -14,17 +14,10 @@ except ImportError:  # pragma: no cover - used in lightweight test envs
 
 
 def _default_log_path() -> str:
-    """Return an absolute path for the default log file.
+    """Return an absolute path for the default log file inside user_data_dir()."""
+    from src.utils.paths import user_data_dir
 
-    Resolves relative to the EXE directory when frozen (PyInstaller) or the
-    project root when running from source, so the log is always written to a
-    predictable location regardless of the process working directory.
-    """
-    if getattr(sys, "frozen", False):
-        # PyInstaller EXE: write logs next to the EXE
-        return str(Path(sys.executable).parent / "logs" / "aiden.log")
-    # Development: project root (two levels above src/utils/logger.py)
-    return str(Path(__file__).resolve().parents[2] / "logs" / "aiden.log")
+    return str(user_data_dir() / "logs" / "aiden.log")
 
 
 def setup_logger(

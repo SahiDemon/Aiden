@@ -294,12 +294,12 @@ def get_passkey_service() -> PasskeyService:
     global _service
     if _service is None:
         from src.utils.config import get_settings
-        from src.utils.paths import app_root
+        from src.utils.paths import user_data_dir
 
         api = get_settings().api
         origins = [o for o in api.webauthn_origins.split(",") if o.strip()]
         _service = PasskeyService(
-            path=app_root() / "config" / "passkeys.json",
+            path=user_data_dir() / "config" / "passkeys.json",
             rp_id=api.webauthn_rp_id,
             origins=origins,
             grant_seconds=max(60, int(api.approval_grant_minutes * 60)),

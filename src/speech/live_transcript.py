@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from src.utils.logger import get_logger
-from src.utils.paths import resource_path
+from src.utils.paths import resolve_model_path
 
 logger = get_logger(__name__)
 _models = {}
@@ -16,8 +16,7 @@ _model_lock = threading.Lock()
 
 def load_model(path: str):
     import vosk
-    configured = Path(path or "vosk_models/vosk-model-small-en-us-0.15")
-    resolved = str(configured if configured.is_absolute() else resource_path(*configured.parts))
+    resolved = str(resolve_model_path(path or "vosk_models/vosk-model-small-en-us-0.15"))
     with _model_lock:
         if resolved not in _models:
             _models[resolved] = vosk.Model(resolved)
