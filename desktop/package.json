@@ -1,0 +1,15 @@
+{
+  "name": "aiden-desktop",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Native Windows Tauri v2 desktop application shell for Aiden AI Assistant",
+  "scripts": {
+    "prepare-dist": "node scripts/prepare_dist.mjs",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "npm run prepare-dist && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

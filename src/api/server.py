@@ -3,6 +3,7 @@ FastAPI Server for Aiden
 REST API + WebSocket for real-time communication with dashboard
 """
 import asyncio
+import os
 from typing import Dict, Any, Optional, Callable
 from datetime import datetime
 from contextlib import asynccontextmanager
@@ -173,22 +174,30 @@ class ConnectionManager:
                 await self.disconnect(client_id)
 
 manager = ConnectionManager()
+_main_owns_lifecycle = False
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Handle startup and shutdown events"""
-    logger.info("Starting Aiden API server...")
-    
+
+def set_main_owns_lifecycle(owned: bool) -> None:
+    """When True, src.main initializes external services after uvicorn binds its port."""
+    global _main_owns_lifecycle
+    _main_owns_lifecycle = bool(owned)
+
+
+async def init_api_services() -> None:
+    """Connect database, cache, persisted settings overrides, LLM, and ESP32."""
+    if os.environ.get("AIDEN_ALLOW_UNCONFIGURED") == "1":
+        logger.info("Running in first-run setup mode — skipping external service initialization.")
+        return
     try:
         logger.info("Initializing Neon DB client...")
         await get_db_client()
-        
+
         logger.info("Initializing Redis client...")
         await get_redis_client()
 
         logger.info("Loading persisted settings overrides...")
         await load_settings_overrides()
-        
+
         settings = get_settings()
         if settings.app.llm_provider == "groq":
             logger.info("Initializing Groq chat client...")
@@ -198,22 +207,30 @@ async def lifespan(app: FastAPI):
             await get_gemini_client()
         else:
             logger.info("Using lazy AI client initialization for provider: %s", settings.app.llm_provider)
-        
+
         logger.info("Initializing ESP32 client...")
         esp32_client = await get_esp32_client()
-        
+
         from src.execution.command_executor import get_command_executor
         executor = get_command_executor()
         executor.set_esp32_client(esp32_client)
         logger.info("ESP32 client connected to command executor")
-        
-        manager.start_cleanup_task()
-        
+
         logger.info("All services initialized successfully")
     except Exception as e:
         logger.error(f"Error initializing services: {e}")
         import traceback
         logger.error(traceback.format_exc())
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Handle startup and shutdown events"""
+    logger.info("Starting Aiden API server...")
+    manager.start_cleanup_task()
+
+    if not _main_owns_lifecycle:
+        await init_api_services()
     
     yield
     
@@ -248,7 +265,7 @@ app.add_middleware(
     ),
 )
 
-# CORS middleware: local dashboard, Tailscale hostnames, and configured origins
+# CORS middleware: local dashboard, Tauri native shell, Tailscale hostnames, and configured origins
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -256,6 +273,9 @@ app.add_middleware(
         f"http://127.0.0.1:{_api_settings.port}",
         f"https://localhost:{_api_settings.port}",
         "http://localhost:3000",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+        "tauri://localhost",
         *parse_origins(_api_settings.cors_origins),
     ],
     allow_origin_regex=r"^https?://([a-z0-9-]+\.)*ts\.net$",
@@ -273,11 +293,22 @@ from src.api.passkey_routes import router as passkey_router
 app.include_router(passkey_router)
 from src.api.booster_routes import router as booster_router
 app.include_router(booster_router)
+from src.api.desktop_routes import router as desktop_router
+app.include_router(desktop_router)
 
 
 @app.get("/api/v1/health")
 async def health_check():
     """Comprehensive health check endpoint"""
+    if os.environ.get("AIDEN_ALLOW_UNCONFIGURED") == "1":
+        return {
+            "status": "setup_required",
+            "app": "Aiden AI Assistant",
+            "version": "2.0.0",
+            "services": {"database": False, "redis": False, "ai": False, "esp32": False},
+            "timestamp": datetime.now().isoformat(),
+        }
+
     settings = get_settings()
     
     services_health = {
@@ -970,6 +1001,13 @@ async def websocket_endpoint(websocket: WebSocket):
             "message": "Connected to Aiden API",
             "timestamp": datetime.now().isoformat()
         })
+
+        from src.utils.startup_state import get_startup_snapshot
+        await manager.send_to_client(client_id, {
+            "type": "startup_status",
+            "data": get_startup_snapshot(),
+            "timestamp": datetime.now().isoformat()
+        })
         
         # Keep connection alive and listen for messages
         while True:
@@ -1128,7 +1166,10 @@ async def start_api_server():
     
     logger.info(f"API server starting on {settings.api.host}:{settings.api.port}")
     
-    await asyncio.sleep(2)
+    for _ in range(40):
+        if getattr(_server, "started", False):
+            break
+        await asyncio.sleep(0.05)
 
 async def stop_api_server():
     """Stop the API server gracefully"""
@@ -1145,4 +1186,12 @@ async def stop_api_server():
         logger.warning("No server instance to stop")
 
 # Export for use in other modules
-__all__ = ["app", "broadcast_update", "manager", "start_api_server", "stop_api_server"]
+__all__ = [
+    "app",
+    "broadcast_update",
+    "init_api_services",
+    "manager",
+    "set_main_owns_lifecycle",
+    "start_api_server",
+    "stop_api_server",
+]

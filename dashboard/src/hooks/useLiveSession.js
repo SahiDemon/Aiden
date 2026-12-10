@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isVirtualMic, measureLevel, openMicStream } from './micDevices'
+import { backendWsOrigin, ensureBackendOrigin, isBackendOriginReady, isDesktopApp } from '../lib/desktop'
 
 /**
  * Aiden Live: realtime two-way voice through /api/v1/live/ws.
@@ -8,10 +9,7 @@ import { isVirtualMic, measureLevel, openMicStream } from './micDevices'
  * `levelsRef.current` ({ input, output }, 0..1) is updated every animation frame for canvas drawing
  * without re-rendering React.
  */
-export const liveWsUrl = () => {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}/api/v1/live/ws`
-}
+export const liveWsUrl = () => `${backendWsOrigin()}/api/v1/live/ws`
 
 const END_REASONS = {
   user: 'You ended the session.',
@@ -276,6 +274,10 @@ export default function useLiveSession() {
       playRef.current = { ctx: playCtx, gain, analyser: playAnalyser, next: 0, sources: new Set() }
 
       setStatus('connecting')
+      if (isDesktopApp() && !isBackendOriginReady()) {
+        await ensureBackendOrigin()
+        if (session !== sessionRef.current || !activeRef.current) return
+      }
       const ws = new WebSocket(liveWsUrl())
       ws.binaryType = 'arraybuffer'
       wsRef.current = ws

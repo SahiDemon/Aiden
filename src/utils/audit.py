@@ -21,9 +21,9 @@ _logger: Optional[logging.Logger] = None
 def _get_logger() -> logging.Logger:
     global _logger
     if _logger is None:
-        from src.utils.paths import app_root
+        from src.utils.paths import user_data_dir
 
-        path = Path(app_root()) / "logs" / "remote_audit.jsonl"
+        path = Path(user_data_dir()) / "logs" / "remote_audit.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         handler = RotatingFileHandler(path, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(message)s"))
@@ -37,9 +37,9 @@ def _get_logger() -> logging.Logger:
 
 def recent(limit: int = 30) -> list:
     """Newest-first entries from the audit file (only the tail is read)."""
-    from src.utils.paths import app_root
+    from src.utils.paths import user_data_dir
 
-    path = Path(app_root()) / "logs" / "remote_audit.jsonl"
+    path = Path(user_data_dir()) / "logs" / "remote_audit.jsonl"
     try:
         with path.open("rb") as handle:
             handle.seek(0, 2)
@@ -61,9 +61,9 @@ def recent(limit: int = 30) -> list:
 
 def clear() -> int:
     """Erase the audit trail (current file and rotated backups). Returns how many files were emptied."""
-    from src.utils.paths import app_root
+    from src.utils.paths import user_data_dir
 
-    base = Path(app_root()) / "logs" / "remote_audit.jsonl"
+    base = Path(user_data_dir()) / "logs" / "remote_audit.jsonl"
     cleared = 0
     with _lock:
         if _logger is not None:

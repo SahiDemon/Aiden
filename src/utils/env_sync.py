@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from typing import Any, Dict
+from pathlib import Path
+from typing import Any, Dict, Optional
 
 from dotenv import set_key
 
 from src.utils.config import Settings
+from src.utils.paths import user_data_dir
 
 
 def _bool(value: bool) -> str:
@@ -109,6 +111,10 @@ def _settings_to_env(settings: Settings) -> Dict[str, str]:
     }
 
 
-def sync_settings_to_env(settings: Settings, env_path: str = ".env") -> None:
+def sync_settings_to_env(settings: Settings, env_path: Optional[str] = None) -> None:
+    target = Path(env_path) if env_path else (user_data_dir() / ".env")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        target.touch()
     for key, value in _settings_to_env(settings).items():
-        set_key(env_path, key, value, quote_mode="never")
+        set_key(str(target), key, value, quote_mode="never")

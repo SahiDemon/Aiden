@@ -31,7 +31,7 @@ from src.speech.audio_devices import resolve_input_device_index
 from src.speech.wake_detection import WakeDetection
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
-from src.utils.paths import resource_path
+from src.utils.paths import data_path, resource_path
 
 logger = get_logger(__name__)
 
@@ -71,13 +71,7 @@ class OpenWakeWordDetector:
         # both when running from source AND from a PyInstaller EXE bundle
         # (where the CWD may differ from the EXE's directory).
         raw_model_path: str = str(profile.get("model_path") or getattr(cfg, "oww_model_path", ""))
-        if raw_model_path:
-            p = Path(raw_model_path)
-            self.model_path = str(
-                p if p.is_absolute() else resource_path(*p.parts)
-            )
-        else:
-            self.model_path = ""
+        self.model_path = self._resolve_optional_path(raw_model_path) if raw_model_path else ""
         self.threshold = float(profile.get("threshold", self._legacy_threshold))
         self.vad_threshold = float(profile.get("vad_threshold", self._legacy_vad_threshold))
         self.strong_threshold = float(
@@ -158,7 +152,12 @@ class OpenWakeWordDetector:
         if not raw_path:
             return ""
         path = Path(raw_path)
-        return str(path if path.is_absolute() else resource_path(*path.parts))
+        if path.is_absolute():
+            return str(path)
+        user_candidate = data_path(*path.parts)
+        if user_candidate.exists():
+            return str(user_candidate)
+        return str(resource_path(*path.parts))
 
     @classmethod
     def _load_profile(cls, raw_path: str) -> dict:
@@ -166,8 +165,7 @@ class OpenWakeWordDetector:
         path_text = (raw_path or "").strip()
         if not path_text:
             return {}
-        path = Path(path_text)
-        path = path if path.is_absolute() else resource_path(*path.parts)
+        path = Path(cls._resolve_optional_path(path_text))
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
@@ -269,7 +267,7 @@ class OpenWakeWordDetector:
 
         if self.model_path:
             requested_model = Path(self.model_path)
-            fallback_model = resource_path("vosk_models", "hey_aiden.onnx")
+            fallback_model = Path(self._resolve_optional_path("vosk_models/hey_aiden.onnx"))
             if not requested_model.exists():
                 if fallback_model.exists():
                     logger.error(
@@ -621,7 +619,7 @@ class OpenWakeWordDetector:
             verifier_score = float(self._verifier_model.predict_proba(features)[0][-1])
             return verifier_score, verifier_score
         except Exception as exc:
-            fallback_model = resource_path("vosk_models", "hey_aiden.onnx")
+            fallback_model = Path(self._resolve_optional_path("vosk_models/hey_aiden.onnx"))
             if fallback_model.exists():
                 self._use_rollback_settings(fallback_model)
             raise RuntimeError("Personal wake verifier inference failed") from exc
@@ -783,7 +781,7 @@ class OpenWakeWordDetector:
         if not pcm:
             return
         try:
-            output_dir = resource_path(".local", "wake-word", "captures")
+            output_dir = data_path(".local", "wake-word", "captures")
             output_dir.mkdir(parents=True, exist_ok=True)
             stamp = time.strftime("%Y%m%d-%H%M%S")
             path = output_dir / f"{stamp}-{detection.model_name}-{detection.confidence:.3f}.wav"

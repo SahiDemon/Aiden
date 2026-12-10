@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.utils.logger import get_logger
-from src.utils.paths import app_root
+from src.utils.paths import user_data_dir
 
 logger = get_logger(__name__)
 
@@ -171,9 +173,14 @@ class BoosterStore:
         config_path: Optional[Path] = None,
         session_path: Optional[Path] = None,
     ):
-        root = app_root()
+        root = user_data_dir()
         self.config_path = config_path or (root / "config" / "booster_config.json")
-        self.session_path = session_path or (root / "src" / "temp" / "boost_session.json")
+        if session_path is not None:
+            self.session_path = session_path
+        elif getattr(sys, "frozen", False) or os.environ.get("AIDEN_DATA_DIR", "").strip():
+            self.session_path = root / "temp" / "boost_session.json"
+        else:
+            self.session_path = root / "src" / "temp" / "boost_session.json"
 
     def load_config(self) -> Dict[str, Any]:
         defaults = default_booster_config()

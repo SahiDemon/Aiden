@@ -18,7 +18,7 @@ import vosk
 
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
-from src.utils.paths import resource_path
+from src.utils.paths import resolve_model_path
 
 logger = get_logger(__name__)
 
@@ -38,14 +38,10 @@ class WakeWordDetector:
         self.wake_word = self.settings.app.wake_word.lower()
         self.on_wake_word = on_wake_word
 
-        configured_model_path = Path(
+        configured_model_path = (
             self.settings.speech.vosk_model_path or "vosk_models/vosk-model-small-en-us-0.15"
         )
-        self.model_path = str(
-            configured_model_path
-            if configured_model_path.is_absolute()
-            else resource_path(*configured_model_path.parts)
-        )
+        self.model_path = str(resolve_model_path(configured_model_path))
         self.model = None
         self.recognizer = None
 

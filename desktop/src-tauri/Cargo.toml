@@ -1,0 +1,40 @@
+[package]
+name = "aiden-desktop"
+version = "2.0.0"
+description = "Aiden AI Assistant — Native Windows Desktop Application"
+authors = ["Sahindu"]
+edition = "2021"
+default-run = "Aiden"
+
+[[bin]]
+name = "Aiden"
+path = "src/main.rs"
+
+[lib]
+name = "aiden_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-ico", "image-png"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

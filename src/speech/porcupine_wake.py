@@ -24,7 +24,7 @@ import pyaudio
 
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
-from src.utils.paths import resource_path
+from src.utils.paths import resolve_model_path
 
 logger = get_logger(__name__)
 
@@ -66,12 +66,7 @@ class PorcupineWakeWordDetector:
         self.on_permanent_failure = on_permanent_failure
 
         self.access_key = self.settings.speech.porcupine_access_key
-        configured_model_path = Path(self.settings.speech.porcupine_model_path)
-        self.model_path = str(
-            configured_model_path
-            if configured_model_path.is_absolute()
-            else resource_path(*configured_model_path.parts)
-        )
+        self.model_path = str(resolve_model_path(self.settings.speech.porcupine_model_path))
         self.sensitivity = self.settings.speech.porcupine_sensitivity
 
         # Porcupine instance (created inside the detection thread)

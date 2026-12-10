@@ -72,7 +72,12 @@ def origin_allowed(origin: Optional[str], headers: Any = None, server_port: Opti
     if not origin:
         return True
     api = get_settings().api
-    allowed = {"http://localhost:3000"}
+    allowed = {
+        "http://localhost:3000",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+        "tauri://localhost",
+    }
     for port in {api.port, server_port} - {None}:  # server_port is the real listening socket, not a header
         allowed.update({f"http://localhost:{port}", f"http://127.0.0.1:{port}", f"http://[::1]:{port}",
                         f"https://localhost:{port}"})
