@@ -1,0 +1,487 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: 'Sora', 'Segoe UI Variable Display', 'Segoe UI', -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: #f0eee6;
+}
+
+:root {
+  --gold: #d3b071;
+  --gold-hi: #ebd094;
+  --ink: #171914;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.update {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.halo {
+  position: absolute;
+  width: 460px;
+  height: 300px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(211, 176, 113, 0.16), rgba(211, 176, 113, 0) 70%);
+  filter: blur(18px);
+  pointer-events: none;
+  animation: halo-breathe 3.2s ease-in-out infinite;
+}
+
+.update-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.card {
+  position: relative;
+  width: 500px;
+  padding: 26px 28px 22px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgba(34, 37, 29, 0.97), rgba(20, 22, 17, 0.98));
+  border: 1px solid rgba(211, 176, 113, 0.22);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 245, 220, 0.06);
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  grid-template-areas:
+    'emblem copy'
+    'steps steps'
+    'bar bar'
+    'actions actions';
+  column-gap: 20px;
+  opacity: 0;
+  transform: translateY(18px) scale(0.96);
+  animation: card-in 620ms var(--ease-out) 60ms forwards;
+}
+
+.update[data-stage='leaving'] .card {
+  animation: card-out 420ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Emblem with progress ring */
+.emblem {
+  grid-area: emblem;
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+}
+
+.ring {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.ring-track,
+.ring-progress {
+  fill: none;
+  stroke-width: 3;
+}
+
+.ring-track {
+  stroke: rgba(211, 176, 113, 0.14);
+}
+
+.ring-progress {
+  stroke: var(--gold);
+  stroke-linecap: round;
+  stroke-dasharray: 326.73;
+  stroke-dashoffset: 326.73;
+  transition: stroke-dashoffset 380ms var(--ease-out);
+  filter: drop-shadow(0 0 6px rgba(211, 176, 113, 0.55));
+}
+
+.update[data-stage='checking'] .ring,
+.update[data-stage='verifying'] .ring,
+.update[data-stage='installing'] .ring,
+.update[data-stage='downloading'][data-indeterminate='true'] .ring {
+  animation: spin 1.1s linear infinite;
+}
+
+.update[data-stage='checking'] .ring-progress,
+.update[data-stage='verifying'] .ring-progress,
+.update[data-stage='installing'] .ring-progress,
+.update[data-stage='downloading'][data-indeterminate='true'] .ring-progress {
+  stroke-dashoffset: 245 !important;
+}
+
+.mark {
+  position: relative;
+  width: 58px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 21px 21px 7px 21px;
+  background: radial-gradient(circle at 30% 22%, rgba(42, 46, 35, 0.95), rgba(20, 22, 17, 0.96));
+  border: 1.5px solid rgba(211, 176, 113, 0.56);
+  box-shadow: 0 0 24px rgba(211, 176, 113, 0.2);
+  animation: float 3.6s ease-in-out infinite;
+  transition: transform 500ms var(--ease-out), opacity 300ms ease;
+}
+
+.mark span {
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1;
+  padding-bottom: 6px;
+  color: #e4c486;
+  text-shadow: 0 2px 16px rgba(211, 176, 113, 0.5);
+}
+
+.sheen {
+  position: absolute;
+  inset: -30%;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 240, 205, 0.28) 50%, transparent 60%);
+  transform: translateX(-80%);
+  animation: sheen 2.8s ease-in-out infinite;
+}
+
+.check {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 300ms ease, transform 500ms var(--ease-out);
+}
+
+.check path {
+  fill: none;
+  stroke: var(--gold-hi);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+}
+
+.update[data-stage='restarting'] .mark,
+.update[data-stage='uptodate'] .mark {
+  transform: scale(0.6);
+  opacity: 0;
+}
+
+.update[data-stage='restarting'] .check,
+.update[data-stage='uptodate'] .check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.update[data-stage='restarting'] .check path,
+.update[data-stage='uptodate'] .check path {
+  animation: draw 520ms var(--ease-out) 120ms forwards;
+}
+
+.update[data-stage='restarting'] .ring-progress,
+.update[data-stage='uptodate'] .ring-progress {
+  stroke-dashoffset: 0 !important;
+}
+
+/* Copy */
+.copy {
+  grid-area: copy;
+  align-self: center;
+  min-width: 0;
+}
+
+.eyebrow {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(211, 176, 113, 0.8);
+}
+
+.title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.detail {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(240, 238, 230, 0.62);
+  max-height: 3.9em;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.swap {
+  animation: text-swap 360ms var(--ease-out);
+}
+
+/* Step rail */
+.steps {
+  grid-area: steps;
+  display: flex;
+  justify-content: space-between;
+  margin-top: 20px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: rgba(240, 238, 230, 0.32);
+}
+
+.step {
+  position: relative;
+  padding-left: 14px;
+  transition: color 300ms ease;
+}
+
+.step::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: currentColor;
+  transition: box-shadow 300ms ease, background 300ms ease;
+}
+
+.step[data-state='active'] {
+  color: var(--gold-hi);
+}
+
+.step[data-state='active']::before {
+  box-shadow: 0 0 0 4px rgba(211, 176, 113, 0.18), 0 0 10px rgba(211, 176, 113, 0.7);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.step[data-state='done'] {
+  color: rgba(211, 176, 113, 0.75);
+}
+
+.update[data-stage='available'] .steps,
+.update[data-stage='checking'] .steps,
+.update[data-stage='uptodate'] .steps,
+.update[data-stage='error'] .steps {
+  opacity: 0.45;
+}
+
+/* Progress bar */
+.bar {
+  grid-area: bar;
+  position: relative;
+  height: 4px;
+  margin-top: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(211, 176, 113, 0.12);
+}
+
+.bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #b28c4c, var(--gold-hi));
+  box-shadow: 0 0 12px rgba(211, 176, 113, 0.6);
+  transition: width 380ms var(--ease-out);
+}
+
+.bar i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 248, 228, 0.55), transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.update[data-indeterminate='true'] .bar i {
+  width: 36% !important;
+  animation: slide 1.3s ease-in-out infinite;
+}
+
+/* Buttons */
+.actions {
+  grid-area: actions;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+  min-height: 34px;
+}
+
+.btn {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 120ms ease, background 200ms ease, border-color 200ms ease, opacity 200ms ease;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--gold-hi);
+  outline-offset: 2px;
+}
+
+.btn.primary {
+  color: #1b1c16;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  box-shadow: 0 6px 18px rgba(211, 176, 113, 0.28);
+}
+
+.btn.primary:hover {
+  background: linear-gradient(180deg, #f3dcaa, #dcb979);
+}
+
+.btn.ghost {
+  color: rgba(240, 238, 230, 0.75);
+  background: transparent;
+  border-color: rgba(240, 238, 230, 0.14);
+}
+
+.btn.ghost:hover {
+  border-color: rgba(211, 176, 113, 0.45);
+  color: #f0eee6;
+}
+
+.btn[hidden] {
+  display: none;
+}
+
+/* Keyframes */
+@keyframes card-in {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes card-out {
+  to {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.97);
+  }
+}
+
+@keyframes halo-breathe {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -3px;
+  }
+}
+
+@keyframes sheen {
+  0%,
+  55% {
+    transform: translateX(-80%);
+  }
+  100% {
+    transform: translateX(80%);
+  }
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    box-shadow: 0 0 0 6px rgba(211, 176, 113, 0.08), 0 0 14px rgba(211, 176, 113, 0.9);
+  }
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+@keyframes text-swap {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .card {
+    opacity: 1;
+    transform: none;
+  }
+}
