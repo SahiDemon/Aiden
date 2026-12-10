@@ -17,6 +17,8 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\release\build_desktop.ps
 
 Build Rust with `--release` only. A debug `cargo build` creates a multi-gigabyte `target/debug` folder.
 
+Both build scripts keep scratch data off the system drive through `build_env.ps1`. Temp files and the npm, pip and PyInstaller caches go to `build-cache` at the root of the repo's drive (for example `F:uild-cache`), or to `AIDEN_BUILD_ROOT` when it's set. Cargo output already stays inside the repo. Nothing changes on CI, or when the repo is on C: and `AIDEN_BUILD_ROOT` is unset.
+
 PyInstaller definitions live in [`packaging/`](../../packaging/README.md). Generated output is ignored by Git.
 
 The personal `build_exe.ps1` workflow can copy your private `.env`; do not redistribute that output. See [security](../../SECURITY.md).

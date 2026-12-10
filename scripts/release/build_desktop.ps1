@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $repoRoot
+. (Join-Path $PSScriptRoot "build_env.ps1")
 
 function Resolve-Python {
     if ($PythonExe -and (Test-Path $PythonExe)) { return $PythonExe }
