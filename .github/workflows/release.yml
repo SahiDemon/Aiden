@@ -56,7 +56,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop/src-tauri
+          workspaces: |
+            desktop/src-tauri
+            desktop/setup
 
       - name: Install Python dependencies
         shell: pwsh
@@ -95,15 +97,27 @@ jobs:
           CI: "false"
         run: ./scripts/release/build_desktop.ps1 -PythonExe "$env:AIDEN_PYTHON"
 
+      - name: Build the setup app
+        # The small animated Aiden-Setup.exe that downloads, verifies and installs
+        # the signed package below. It carries only the updater's public key.
+        shell: pwsh
+        run: cargo build --release --locked --manifest-path desktop/setup/Cargo.toml
+
       - name: Collect release files
+        # Aiden-Setup.exe is the setup app. The signed NSIS package keeps a versioned
+        # name; latest.json points at it, so the in-app updater keeps working, and it
+        # doubles as the full offline installer.
         shell: pwsh
         run: |
           $bundle = "desktop/src-tauri/target/release/bundle/nsis"
-          $setup = Get-ChildItem $bundle -Filter "*-setup.exe" | Select-Object -First 1
-          $sig = Get-Item "$($setup.FullName).sig"
+          $package = Get-ChildItem $bundle -Filter "*-setup.exe" | Select-Object -First 1
+          $sig = Get-Item "$($package.FullName).sig"
+          $packageName = "Aiden_$($env:VERSION)_x64-setup.exe"
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item $setup.FullName out/Aiden-Setup.exe
-          Copy-Item $sig.FullName out/Aiden-Setup.exe.sig
+          Copy-Item $package.FullName "out/$packageName"
+          Copy-Item $sig.FullName "out/$packageName.sig"
+          Copy-Item desktop/setup/target/release/Aiden-Setup.exe out/Aiden-Setup.exe
+          "PACKAGE_NAME=$packageName" | Out-File -FilePath $env:GITHUB_ENV -Append
 
           $notes = ""
           $changelog = Get-Content docs/CHANGELOG.md -Raw
@@ -112,7 +126,7 @@ jobs:
           if (-not $notes) { $notes = "Aiden $env:VERSION" }
           Set-Content -Path out/notes.md -Value $notes -Encoding utf8
 
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Aiden-Setup.exe"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/$packageName"
           $manifest = [ordered]@{
             version   = $env:VERSION
             notes     = $notes
@@ -126,16 +140,52 @@ jobs:
           }
           $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path out/latest.json -Encoding utf8
 
-          $hash = (Get-FileHash out/Aiden-Setup.exe -Algorithm SHA256).Hash.ToLower()
-          Add-Content -Path out/notes.md -Value "`n**Install:** download ``Aiden-Setup.exe`` and run it. It installs per user with no admin prompt and opens Aiden when it's done. Existing installs update themselves from inside the app.`n`nSHA-256: ``$hash``"
+          $setupHash = (Get-FileHash out/Aiden-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          $packageHash = (Get-FileHash "out/$packageName" -Algorithm SHA256).Hash.ToLower()
+          $install = @(
+            "",
+            "**Install:** download ``Aiden-Setup.exe`` (a few MB) and run it. It fetches the newest Aiden, checks its signature, installs it for your user with no admin prompt and opens it. Existing installs update themselves from inside the app.",
+            "",
+            "**No internet on the PC?** Download ``$packageName``, the full offline installer, instead.",
+            "",
+            "SHA-256:",
+            "- ``Aiden-Setup.exe``: ``$setupHash``",
+            "- ``$packageName``: ``$packageHash``"
+          ) -join "`n"
+          Add-Content -Path out/notes.md -Value $install
           Get-ChildItem out | Format-Table Name, Length
+
+      - name: Audit the release files for key material
+        # The NSIS package was audited before bundling; this checks what is new here.
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $needles = @("secret key", "TAURI_SIGNING_PRIVATE_KEY")
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+            $needles += $env:TAURI_SIGNING_PRIVATE_KEY.Trim()
+            try {
+              $decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:TAURI_SIGNING_PRIVATE_KEY.Trim()))
+              $needles += ($decoded -split "`n" | Where-Object { $_.Trim().Length -gt 40 } | ForEach-Object { $_.Trim() })
+            } catch { }
+          }
+          $latin1 = [Text.Encoding]::GetEncoding(28591)
+          $bad = @()
+          foreach ($file in @("out/Aiden-Setup.exe", "out/latest.json", "out/$env:PACKAGE_NAME.sig", "out/notes.md")) {
+            $text = $latin1.GetString([IO.File]::ReadAllBytes($file))
+            foreach ($needle in $needles) {
+              if ($text.IndexOf($needle, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $bad += $file; break }
+            }
+          }
+          if ($bad) { throw "Key material found in: $($bad -join ', ')" }
+          Write-Host "Audit passed: no signing key material in the release files."
 
       - name: Publish the GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = @("out/Aiden-Setup.exe", "out/Aiden-Setup.exe.sig", "out/latest.json")
+          $files = @("out/Aiden-Setup.exe", "out/$env:PACKAGE_NAME", "out/$env:PACKAGE_NAME.sig", "out/latest.json")
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG @files --repo $env:GITHUB_REPOSITORY --clobber
