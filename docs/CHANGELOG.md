@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.0.0 — 2026-12-10
+
+Aiden is now a native Windows desktop app. Download `Aiden-Setup.exe`, run it, and it installs per user with no admin prompt.
+
+**Desktop app**
+- `Aiden.exe` is a small Rust (Tauri v2) shell that runs the Python backend as a sidecar inside a Windows Job Object, so the backend never outlives the app.
+- An animated transparent splash shows live boot stages and finishes with the startup greeting.
+- A click-through voice overlay shows the listening aura and word-by-word captions while Aiden speaks.
+- Native tray menu (open, activate voice, toggle wake word, boost/restore, restart engine, quit), single-instance focus, custom titlebar, and an **Application** settings tab: tray behaviour, splash, overlay, start sound, launch at startup, always on top.
+- "Launch at Windows startup" also clears a stale Task Manager "Disabled" entry that used to block autostart silently.
+- First-run wizard for API keys. User data (`.env`, passkeys, booster config, models, logs) lives in `%APPDATA%\Aiden`, apart from the install folder, so upgrades never touch it. `scripts/windows/setup_owner_desktop.ps1` moves an existing source install's data there.
+- `scripts/release/build_desktop.ps1` builds the installer and fails if any secret, personal config or model file is in the bundle.
+
+**Faster replies**
+- A local fast path handles unambiguous single commands (open notepad, boost my PC, volume, brightness, Wi-Fi/Bluetooth, fan, lock) in under a millisecond with no LLM call.
+- Command history is saved to the database in the background. Each command used to wait 2–4 s on that write.
+- Conversation summaries apply instantly and are refined by the LLM in the background.
+- The backend binds its port before slow service setup, and listening starts as soon as local app audio is muted. Browser media state waits at most 0.25 s, down from 1 s.
+
+**Fixes**
+- Gemini 3.8 TTS no longer reads the voice style aloud. Style is sent as `speechMetadata.style`, filler tags are dropped, and pause tags become punctuation.
+- "Open Marvel Rivals" (or any installed game) launches the game instead of searching Google.
+- Spotify is unmuted before playback so music never resumes silently, and a quick Spotify sign-in cuts off the stale "opening the browser" line.
+- Booster cards no longer overflow when the devices panel is open. The New conversation button stays on one line.
+
+**Removed**
+- The Electron overlay (`overlay/`) and its installer scripts, replaced by the desktop app. Running from source with `run_aiden.ps1` still works.
+
+**Measured footprint** (installed app, 90 minutes after start, dashboard window open, 12-core PC, 20 s sample)
+- `Aiden.exe` (Rust shell): about 13 MB RAM, 0% CPU.
+- Python backend at idle: under 1% CPU, about 90 MB working set.
+- Whole app including the WebView2 dashboard: about 4% CPU, about 430 MB working set.
+
 ## Unreleased — 2026-12-02
 
 - Remote requests (Cloudflare Tunnel, Tailscale, token) can still run safe commands, but power actions, closing programs, shell commands and quitting Aiden now wait for approval on screen. With a phone passkey set up in Settings → Security, approval is a fingerprint or face check and one approval covers dangerous commands for 10 minutes. Passkeys can only be added from the PC with a one-time code. New settings: `API_REMOTE_CONFIRM_DANGEROUS`, `API_WEBAUTHN_RP_ID`, `API_WEBAUTHN_ORIGINS`, `API_APPROVAL_GRANT_MINUTES`.
