@@ -230,11 +230,36 @@ class ApiClient {
     })
   }
 
+  // Booster actions can wait on a UAC prompt, so they get a bounded wait instead of hanging the UI forever.
+  async boosterPost(endpoint, body, timeoutMs = 120000) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      return await this.request(endpoint, {
+        method: 'POST',
+        body: JSON.stringify(body || {}),
+        signal: controller.signal,
+      })
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new Error('Game Booster is taking too long to answer. Check for a Windows Administrator prompt, then refresh.')
+      }
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   async triggerRestore(appKeys = null) {
-    return this.request('/booster/restore', {
-      method: 'POST',
-      body: JSON.stringify(appKeys ? { app_keys: appKeys } : {}),
-    })
+    return this.boosterPost('/booster/restore', appKeys ? { app_keys: appKeys } : {})
+  }
+
+  async retryBoosterAsAdmin(appKeys = null) {
+    return this.boosterPost('/booster/retry-admin', appKeys ? { app_keys: appKeys } : {})
+  }
+
+  async dismissBoosterApps(appKeys) {
+    return this.boosterPost('/booster/dismiss', { app_keys: appKeys }, 30000)
   }
 
   async getBoosterProfiles() {

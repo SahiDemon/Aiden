@@ -1011,3 +1011,79 @@
     justify-content: center;
   }
 }
+
+/* Restore failures: honest "couldn't restore" state with Retry / Retry as admin / Dismiss */
+.booster-managed-tray.is-warning {
+  border-color: rgba(219, 121, 105, 0.4);
+  background: rgba(219, 121, 105, 0.06);
+}
+
+.booster-managed-tray.is-warning h2 {
+  color: #f0b1a6;
+}
+
+.booster-managed-chip.is-failed {
+  border-color: rgba(219, 121, 105, 0.35);
+}
+
+.booster-managed-chip.is-failed span {
+  display: block;
+  color: #f0b1a6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.booster-chip-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.booster-wake-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.booster-wake-btn.ghost {
+  border-color: var(--theme-line);
+  background: transparent;
+  color: var(--quiet);
+}
+
+.booster-wake-btn.ghost:hover:not(:disabled) {
+  background: var(--control-bg);
+  color: var(--ink);
+}
+
+.booster-skipped-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: #f0b1a6;
+}
+
+.booster-skipped-head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.booster-chip-x {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  margin-left: 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.booster-chip-x:hover {
+  opacity: 1;
+}

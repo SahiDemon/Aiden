@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Zap, RotateCcw, Moon, Power, Leaf, Shield, Search, RefreshCw,
   Gamepad2, Layers, Plus, Trash2, Sparkles, Check, Radar, Cpu, Save,
-  SlidersHorizontal, AlertTriangle, Server, BatteryCharging, X
+  SlidersHorizontal, AlertTriangle, Server, BatteryCharging, X, ShieldCheck
 } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import api from '../../lib/api'
@@ -22,6 +22,36 @@ const ACTION_META = {
   eco: { label: 'Eco', icon: Leaf },
   suspend: { label: 'Sleep', icon: Moon },
   close: { label: 'Close', icon: Power },
+}
+
+// An app Aiden couldn't put back: says why, and offers Retry / Retry as admin / Dismiss.
+function PendingChip({ app, busy, adminLabel, onRetry, onAdmin, onDismiss }) {
+  const verb = app.action === 'suspended' ? 'Wake' : app.action === 'service' ? 'Start' : 'Relaunch'
+  return (
+    <div className="booster-managed-chip is-failed">
+      <div style={{ minWidth: 0 }}>
+        <strong>{app.display_name}</strong>
+        <span title={app.restore_error}>Couldn't {verb.toLowerCase()}: {app.restore_error || 'unknown error'}</span>
+      </div>
+      <div className="booster-chip-actions">
+        {app.needs_admin ? (
+          <button className="booster-wake-btn" onClick={onAdmin} disabled={busy}>
+            <ShieldCheck size={12} className={busy ? 'booster-spin' : ''} />
+            {adminLabel}
+          </button>
+        ) : (
+          <button className="booster-wake-btn" onClick={onRetry} disabled={busy}>
+            <RotateCcw size={12} className={busy ? 'booster-spin' : ''} />
+            {verb}
+          </button>
+        )}
+        <button className="booster-wake-btn ghost" onClick={onDismiss} disabled={busy} aria-label={`Dismiss ${app.display_name}`}>
+          <X size={12} />
+          Dismiss
+        </button>
+      </div>
+    </div>
+  )
 }
 
 export default function BoosterPage({ connected, boosterUpdate, onActiveChange }) {
@@ -107,6 +137,10 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
     () => session?.skipped || [],
     [session]
   )
+  const pendingApps = status?.pending_restore || []
+  const elevated = Boolean(status?.elevated)
+  const adminLabel = elevated ? 'Retry' : 'Retry as admin'
+  const busyKey = key => wakingKey === key || wakingKey === '__admin__'
 
   const mem = status?.memory || { percent: 0, used_gb: 0, total_gb: 0, available_gb: 0 }
   const gaugeOffset = GAUGE_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, mem.percent || 0)) / 100)
@@ -167,16 +201,23 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
     }
   }
 
+  // Apply an action result: take the server's status, and tell the truth about anything that failed.
+  const applyResult = (res, fallback) => {
+    if (res?.status) {
+      setStatus(res.status)
+      onActiveChange?.(Boolean(res.status.active))
+    }
+    const failed = (res?.failed?.length || 0) > 0 || (res?.still_failing?.length || 0) > 0 || res?.success === false
+    if (failed) toast.error(res?.message || fallback, { duration: 7000 })
+    else toast.success(res?.message || fallback)
+    // Refresh in the background: the button must not stay on "Restoring…" while the process list reloads.
+    loadAll(true)
+  }
+
   const handleRestoreAll = async () => {
     setWorking(true)
     try {
-      const res = await api.triggerRestore()
-      if (res?.status) {
-        setStatus(res.status)
-        onActiveChange?.(Boolean(res.status.active))
-      }
-      toast.success(res?.message || 'Apps restored!')
-      await loadAll(true)
+      applyResult(await api.triggerRestore(), 'Apps restored')
     } catch (error) {
       toast.error(error.message || 'Restore failed')
     } finally {
@@ -187,17 +228,31 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
   const handleWakeSingle = async appKey => {
     setWakingKey(appKey)
     try {
-      const res = await api.triggerRestore([appKey])
-      if (res?.status) {
-        setStatus(res.status)
-        onActiveChange?.(Boolean(res.status.active))
-      }
-      toast.success(res?.message || 'App restored')
-      await loadAll(true)
+      applyResult(await api.triggerRestore([appKey]), 'App restored')
     } catch (error) {
       toast.error(error.message || 'Could not restore app')
     } finally {
       setWakingKey(null)
+    }
+  }
+
+  const handleRetryAdmin = async (appKeys = null) => {
+    setWakingKey(appKeys?.length === 1 ? appKeys[0] : '__admin__')
+    toast('Windows will ask for Administrator permission…', { duration: 4000 })
+    try {
+      applyResult(await api.retryBoosterAsAdmin(appKeys), 'Done as Administrator')
+    } catch (error) {
+      toast.error(error.message || 'Administrator retry failed')
+    } finally {
+      setWakingKey(null)
+    }
+  }
+
+  const handleDismiss = async appKeys => {
+    try {
+      applyResult(await api.dismissBoosterApps(appKeys), 'Cleared')
+    } catch (error) {
+      toast.error(error.message || 'Could not clear')
     }
   }
 
@@ -528,46 +583,108 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
         </div>
 
         {/* Active Managed Apps Tray */}
-        {(isActive && (managedApps.length > 0 || skippedApps.length > 0)) && subTab === 'apps' && (
-          <section className="booster-managed-tray" aria-label="Managed apps">
+        {pendingApps.length > 0 && subTab === 'apps' && (
+          <section className="booster-managed-tray is-warning" aria-label="Apps that could not be restored">
             <div className="booster-section-head">
               <h2>
-                <Moon size={15} />
-                Sleeping & Closed Apps ({managedApps.length})
+                <AlertTriangle size={15} />
+                Couldn't restore {pendingApps.length} item{pendingApps.length === 1 ? '' : 's'}
               </h2>
-              <small>Wake a single app anytime or restore everything at once</small>
+              {pendingApps.some(a => a.needs_admin) && (
+                <button className="booster-secondary-btn" onClick={() => handleRetryAdmin(null)} disabled={!connected || Boolean(wakingKey)}>
+                  <ShieldCheck size={13} className={wakingKey === '__admin__' ? 'booster-spin' : ''} />
+                  {adminLabel} for all
+                </button>
+              )}
             </div>
             <div className="booster-managed-grid">
-              {managedApps.map(app => (
-                <div key={app.key} className="booster-managed-chip">
-                  <div style={{ minWidth: 0 }}>
-                    <strong>{app.display_name}</strong>
-                    <span>
-                      {app.action === 'suspended' ? 'Super Sleep · 0% CPU' : app.action === 'eco' ? 'Eco Mode' : 'Closed'}
-                      {app.memory_mb ? ` · ${formatRam(app.memory_mb)}` : ''}
-                    </span>
-                  </div>
-                  <button
-                    className="booster-wake-btn"
-                    onClick={() => handleWakeSingle(app.key)}
-                    disabled={wakingKey === app.key}
-                  >
-                    <RotateCcw size={12} className={wakingKey === app.key ? 'booster-spin' : ''} />
-                    {app.action === 'suspended' ? 'Wake' : app.action === 'eco' ? 'Normal' : 'Relaunch'}
-                  </button>
-                </div>
+              {pendingApps.map(app => (
+                <PendingChip
+                  key={app.key}
+                  app={app}
+                  busy={busyKey(app.key)}
+                  adminLabel={adminLabel}
+                  onRetry={() => handleWakeSingle(app.key)}
+                  onAdmin={() => handleRetryAdmin([app.key])}
+                  onDismiss={() => handleDismiss([app.key])}
+                />
               ))}
             </div>
+          </section>
+        )}
+
+        {(managedApps.length > 0 || skippedApps.length > 0) && subTab === 'apps' && (
+          <section className="booster-managed-tray" aria-label="Managed apps">
+            {managedApps.length > 0 && (
+              <>
+                <div className="booster-section-head">
+                  <h2>
+                    <Moon size={15} />
+                    Sleeping & Closed Apps ({managedApps.length})
+                  </h2>
+                  <small>Wake a single app anytime or restore everything at once</small>
+                </div>
+                <div className="booster-managed-grid">
+                  {managedApps.map(app => (
+                    app.restore_error ? (
+                      <PendingChip
+                        key={app.key}
+                        app={app}
+                        busy={busyKey(app.key)}
+                        adminLabel={adminLabel}
+                        onRetry={() => handleWakeSingle(app.key)}
+                        onAdmin={() => handleRetryAdmin([app.key])}
+                        onDismiss={() => handleDismiss([app.key])}
+                      />
+                    ) : (
+                      <div key={app.key} className="booster-managed-chip">
+                        <div style={{ minWidth: 0 }}>
+                          <strong>{app.display_name}</strong>
+                          <span>
+                            {app.action === 'suspended' ? 'Super Sleep · 0% CPU' : app.action === 'eco' ? 'Eco Mode' : 'Closed'}
+                            {app.memory_mb ? ` · ${formatRam(app.memory_mb)}` : ''}
+                          </span>
+                        </div>
+                        <button
+                          className="booster-wake-btn"
+                          onClick={() => handleWakeSingle(app.key)}
+                          disabled={busyKey(app.key)}
+                        >
+                          <RotateCcw size={12} className={wakingKey === app.key ? 'booster-spin' : ''} />
+                          {app.action === 'suspended' ? 'Wake' : app.action === 'eco' ? 'Normal' : 'Relaunch'}
+                        </button>
+                      </div>
+                    )
+                  ))}
+                </div>
+              </>
+            )}
             {skippedApps.length > 0 && (
-              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(219, 121, 105, 0.25)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11, color: '#f0b1a6', marginBottom: 6 }}>
-                  <AlertTriangle size={13} />
-                  <strong>Could not close {skippedApps.length} app{skippedApps.length === 1 ? '' : 's'} (run Aiden as Admin for elevated/service apps):</strong>
+              <div style={managedApps.length > 0 ? { marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(219, 121, 105, 0.25)' } : undefined}>
+                <div className="booster-skipped-head">
+                  <span>
+                    <AlertTriangle size={13} />
+                    <strong>Couldn't change {skippedApps.length} app{skippedApps.length === 1 ? '' : 's'}</strong>
+                  </span>
+                  {skippedApps.some(s => s.needs_admin) && (
+                    <button className="booster-wake-btn" onClick={() => handleRetryAdmin(null)} disabled={!connected || Boolean(wakingKey)}>
+                      <ShieldCheck size={12} className={wakingKey === '__admin__' ? 'booster-spin' : ''} />
+                      {adminLabel}
+                    </button>
+                  )}
                 </div>
                 <div className="booster-chip-list">
                   {skippedApps.map(item => (
                     <span key={item.key} className="booster-risk-badge" title={item.reason}>
                       {item.display_name} · {item.reason}
+                      <button
+                        type="button"
+                        className="booster-chip-x"
+                        aria-label={`Dismiss ${item.display_name}`}
+                        onClick={() => handleDismiss([item.key])}
+                      >
+                        <X size={11} />
+                      </button>
                     </span>
                   ))}
                 </div>
@@ -613,7 +730,7 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
                           {app.display_name}
                           {app.suspended && <span className="booster-pill live">Sleeping</span>}
                           {app.requires_admin && (
-                            <span className="booster-risk-badge" title="This app is running elevated or as a Windows service. Run Aiden as Administrator to close or sleep it.">
+                            <span className="booster-risk-badge" title="This app runs elevated or as a Windows service. If boosting can't touch it, use Retry as admin — Windows asks once, no Aiden restart needed.">
                               <AlertTriangle size={10} />
                               Needs Admin
                             </span>
@@ -1052,7 +1169,7 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
                 </div>
               </div>
               <p className="booster-hero-desc" style={{ marginBottom: 6 }}>
-                Only stops services that were already running and restarts those exact ones on Restore. Xbox Live, Audio, Networking & Defender are never touched. (Stopping services requires running Aiden as Administrator.)
+                Only stops services that were already running and restarts those exact ones on Restore. Xbox Live, Audio, Networking & Defender are never touched. (Stopping services needs Administrator rights; if a service can't be restarted on Restore, use Retry as admin.)
               </p>
               <div className="booster-games-grid">
                 {services.map(svc => (

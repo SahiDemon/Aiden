@@ -26,7 +26,8 @@ export default function BoosterCard({ connected, boosterUpdate, onOpenBooster })
     try {
       const res = active ? await api.triggerRestore() : await api.triggerBoost()
       if (res?.status) setStatus(res.status)
-      toast.success(res?.message || (active ? 'Apps restored' : 'PC boosted'))
+      if (res?.failed?.length) toast.error(res.message, { duration: 7000 })
+      else toast.success(res?.message || (active ? 'Apps restored' : 'PC boosted'))
     } catch (error) {
       toast.error(error.message || 'Booster action failed')
     } finally {
