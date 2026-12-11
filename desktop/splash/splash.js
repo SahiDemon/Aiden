@@ -176,17 +176,12 @@
       // Floating warm gold dust motes
       for (const m of motes) {
         const mx = ((m.x + age * m.speed) % 1) * width
-        // Phoenix dust rises like embers; Blue drifts sideways as before.
-        const rise = palette.ember && !reducedMotion ? ((m.phase * 0.37 + age * (0.05 + m.speed * 2.2)) % 1) : 0
-        const my = palette.ember && !reducedMotion
-          ? height * (0.72 - rise * 0.5) + Math.sin(age * 1.7 + m.phase) * 6
-          : m.y * height + Math.sin(age * 1.7 + m.phase) * 9
+        const my = m.y * height + Math.sin(age * 1.7 + m.phase) * 9
         const edgeFade = Math.sin(Math.PI * (mx / width))
         ctx.beginPath()
         ctx.arc(mx, my, m.r, 0, Math.PI * 2)
-        ctx.fillStyle = palette.ember && m.phase % 2 > 1 ? palette.accent2 : palette.hi
-        const lifeFade = palette.ember && !reducedMotion ? Math.sin(Math.PI * rise) : 1
-        ctx.globalAlpha = Math.max(0, edgeFade * lifeFade * (currentMode === 'speaking' ? 0.5 : 0.28) * introFactor)
+        ctx.fillStyle = palette.hi
+        ctx.globalAlpha = Math.max(0, edgeFade * (currentMode === 'speaking' ? 0.5 : 0.28) * introFactor)
         ctx.fill()
       }
 

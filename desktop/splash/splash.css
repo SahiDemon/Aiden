@@ -385,26 +385,3 @@ body {
     transform: none;
   }
 }
-
-/* ---------- Phoenix: a slow ember ring behind the halo ---------- */
-.splash-glow::before {
-  content: '';
-  position: absolute;
-  inset: -14%;
-  border-radius: 50%;
-  background: conic-gradient(from 0deg, var(--accent-3), var(--accent), var(--accent-2), var(--accent), var(--accent-3));
-  opacity: 0;
-  display: none;
-}
-
-[data-theme='phoenix'] .splash-glow::before {
-  display: block;
-  opacity: 0.22;
-  animation: ring-spin 9s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-theme='phoenix'] .splash-glow::before {
-    animation: none;
-  }
-}
