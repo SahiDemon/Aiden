@@ -188,6 +188,9 @@ class SystemContextProvider:
             
             try:
                 for lnk in glob.glob(os.path.join(start_path, "**", "*.lnk"), recursive=True):
+                    # The Startup folder holds autostart entries (scripts, helpers), not apps people open by name.
+                    if "\\startup\\" in lnk.replace("/", "\\").lower():
+                        continue
                     name = os.path.splitext(os.path.basename(lnk))[0]
                     shortcuts[name.lower()] = {
                         "display_name": name,
@@ -415,6 +418,12 @@ class SystemContextProvider:
         
         if app_name_lower in apps:
             return apps[app_name_lower]
+        
+        # "jellyfin" should find "Jellyfin Media Player" before any look-alike spelling does.
+        if len(app_name_lower) >= 3:
+            starts = [k for k in apps if k.startswith(app_name_lower + " ") or k.startswith(app_name_lower + "-")]
+            if starts:
+                return apps[min(starts, key=len)]
         
         from difflib import get_close_matches
         matches = get_close_matches(app_name_lower, apps.keys(), n=1, cutoff=0.6)
