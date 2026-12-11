@@ -31,6 +31,10 @@ use serde_json::json;
 use tauri::{AppHandle, Manager, WindowEvent};
 
 const MANIFEST_URL: &str = "https://github.com/SahiDemon/Aiden/releases/latest/download/latest.json";
+/// Fast mirror of the release files on Cloudflare R2. GitHub stays the fallback for everything.
+const MIRROR_BASE: &str = "https://pub-0339ea9dc1f14977b02963e83fd5efa3.r2.dev";
+const MIRROR_MANIFEST_URL: &str = "https://pub-0339ea9dc1f14977b02963e83fd5efa3.r2.dev/latest/latest.json";
+const GITHUB_DOWNLOAD_BASE: &str = "https://github.com/SahiDemon/Aiden/releases/download";
 const RELEASES_URL: &str = "https://github.com/SahiDemon/Aiden/releases/latest";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Aiden";
 const PUBKEY: &str = env!("AIDEN_UPDATER_PUBKEY");
@@ -297,8 +301,28 @@ fn client() -> Result<reqwest::Client, Failure> {
         .map_err(network_failure)
 }
 
+/// The GitHub release URL of a file that the mirror serves as `<base>/<tag>/<file>`.
+fn github_fallback_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix(MIRROR_BASE)?.trim_start_matches('/');
+    Some(format!("{GITHUB_DOWNLOAD_BASE}/{rest}"))
+}
+
 async fn fetch_manifest(app: &AppHandle, client: &reqwest::Client) -> Result<Manifest, Failure> {
-    let url = std::env::var("AIDEN_SETUP_MANIFEST").unwrap_or_else(|_| MANIFEST_URL.to_string());
+    let custom = std::env::var("AIDEN_SETUP_MANIFEST").ok();
+    if custom.is_none() {
+        // Try the fast mirror once; any problem means we use GitHub below.
+        log(app, format!("Reading {MIRROR_MANIFEST_URL}"));
+        let mirrored = async {
+            let resp = client.get(MIRROR_MANIFEST_URL).timeout(Duration::from_secs(6)).send().await?.error_for_status()?;
+            resp.json::<Manifest>().await
+        }
+        .await;
+        match mirrored {
+            Ok(manifest) => return Ok(manifest),
+            Err(err) => log(app, format!("Mirror unavailable, using GitHub: {err}")),
+        }
+    }
+    let url = custom.unwrap_or_else(|| MANIFEST_URL.to_string());
     let mut last = String::new();
     for attempt in 1..=3u32 {
         log(app, format!("Reading {url} (attempt {attempt})"));
@@ -571,7 +595,15 @@ async fn run_setup(app: AppHandle, reinstall: bool) -> Result<(), Failure> {
 
     emit(&app, json!({ "stage": "downloading", "version": manifest.version, "received": 0, "total": null, "speed": 0, "upgrade": upgrade }));
     let package = work_dir().join(format!("Aiden_{}_x64-setup.exe", manifest.version));
-    download(&app, &client, &platform.url, &package, &manifest.version).await?;
+    if let Err(first) = download(&app, &client, &platform.url, &package, &manifest.version).await {
+        match github_fallback_url(&platform.url) {
+            Some(fallback) if first.kind != "cancelled" => {
+                log(&app, format!("Mirror download failed, trying GitHub: {}", first.message));
+                download(&app, &client, &fallback, &package, &manifest.version).await?;
+            }
+            _ => return Err(first),
+        }
+    }
 
     emit(&app, json!({ "stage": "verifying" }));
     let verified = {
