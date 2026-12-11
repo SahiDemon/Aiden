@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.2.0 — 2026-12-11
+
+**New startup and voice animation**
+- The voice overlay has a new fluid edge glow: soft light that flows in from the screen edges with no visible frame, a bright swell that travels around the screen and settles into a calm breathing aura. It changes colour for listening, thinking and speaking.
+- Aiden plays a short cinematic entrance once each time it starts: the screen dims, the glow arrives, the Aiden logo blurs in with light wisps and embers, then it fades out. Turn it off in Settings with **Startup animation**.
+- The voice capsule now drops in with a blur instead of zooming, and fades out before it hides.
+
+**Game Booster**
+- New **Clean memory** button, and Boost now cleans memory too: it empties background apps' working sets, the file cache, modified and standby lists, and combines memory. It never touches the app in front, watched games, anti-cheat, Aiden or Windows core processes, and it shows the real before and after numbers.
+- Profiles can be edited: name, description, power plan and per-app rules. The built-in profiles can be reset to default.
+- After a boost Aiden tells you what it changed, what it couldn't touch, and which profile apps weren't running, with an **Apply changes** button when your rules differ from what was applied.
+
+**Voice**
+- "Please boost my PC", "speed up my computer", "free up RAM" and similar phrasings now work, while negated or chained requests still go to the full assistant. Aiden says a short acknowledgement and then what actually happened.
+
+**Administrator mode**
+- Optional **Admin mode** starts Aiden elevated through scheduled tasks with a single UAC prompt, so memory cleaning works without asking each time. Apps Aiden opens still run as you. Use `run_aiden.ps1 -Elevated` in development.
+
 ## 2.1.1 — 2026-12-10
 
 **New setup app**
