@@ -422,7 +422,15 @@ const SettingsDialog = ({ open, onOpenChange, initialSection, onDesktopSettingsC
                             <KeyRound className="h-4 w-4 text-primary" />
                             Provider Secrets
                           </div>
-                          {['gemini.api_key', 'gemini.api_key_1', 'gemini.api_key_2', 'gemini.api_key_3', 'groq.api_key'].map((path) => (
+                          <SettingRow label="Use multiple Gemini keys" hint="Off: only the main Gemini key is used. On: extra keys are added and Aiden rotates between them.">
+                            <div className="flex justify-end">
+                              <Switch aria-label="Use multiple Gemini keys" checked={getIn(settings, 'gemini.multi_key', true) !== false} onCheckedChange={(value) => updateField('gemini.multi_key', value)} />
+                            </div>
+                          </SettingRow>
+                          {(getIn(settings, 'gemini.multi_key', true) !== false
+                            ? ['gemini.api_key', 'gemini.api_key_1', 'gemini.api_key_2', 'gemini.api_key_3', 'groq.api_key']
+                            : ['gemini.api_key', 'groq.api_key']
+                          ).map((path) => (
                             <SettingRow key={path} label={path.replace('.', ' ').toUpperCase()} hint="Encrypted in stored overrides.">
                               <SecretInput value={getIn(settings, path, '')} onChange={(value) => updateField(path, value)} placeholder="Enter secret" />
                             </SettingRow>

@@ -39,6 +39,7 @@ def _settings_to_env(settings: Settings) -> Dict[str, str]:
         "GEMINI_MAX_TOKENS": _string(settings.gemini.max_tokens),
         "GEMINI_TEMPERATURE": _string(settings.gemini.temperature),
         "GEMINI_AUTO_KEY_ROTATION": _bool(settings.gemini.auto_key_rotation),
+        "GEMINI_MULTI_KEY": _bool(settings.gemini.multi_key),
         "GROQ_API_KEY": _string(settings.groq.api_key),
         "GROQ_BASE_URL": _string(settings.groq.base_url),
         "GROQ_MODEL": _string(settings.groq.model),

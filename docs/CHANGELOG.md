@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.3 — 2026-12-12
+
+**Fixes**
+- With Admin mode on, a Spotify sign-in (or any link Aiden opens) no longer opens a Documents folder window instead of your browser. Aiden now starts the browser's address handler as your normal user.
+- The Cloudflare Tunnel starts again. A blank value saved in the dashboard settings could override the tunnel token in `.env`; a saved blank no longer erases a value set in `.env`.
+
+**Settings**
+- New "Use multiple Gemini keys" switch (Settings, AI). Off shows and uses a single Gemini key; on keeps the extra keys and rotation. It is on by default, so current setups keep working.
+
 ## 2.2.2 — 2026-12-11
 
 **Startup**

@@ -213,8 +213,23 @@ def launch_unelevated(
 
 
 def open_url_unelevated(url: str) -> bool:
-    """Open a URL in the user's default browser as the normal user (a browser started elevated would run as admin)."""
-    return open_in_explorer(url)
+    """Open a URL in the user's default browser as the normal user (a browser started elevated would run as admin).
+
+    Windows' own URL handler is started with the shell's unelevated token. Handing a web address to
+    explorer.exe is not used: Explorer can answer with a Documents folder window instead of the browser.
+    """
+    if sys.platform != "win32" or not url:
+        return False
+    started, _error = launch_with_shell_token(["rundll32.exe", "url.dll,FileProtocolHandler", url], hide=True)
+    if started:
+        return True
+    try:
+        import webbrowser
+
+        return bool(webbrowser.open(url, new=2))
+    except Exception as exc:
+        logger.warning("Could not open %s: %s", url, exc)
+        return False
 
 
 def open_url(url: str) -> bool:

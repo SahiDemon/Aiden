@@ -53,6 +53,7 @@ class GeminiConfig(BaseSettings):
     max_tokens: int = Field(default=2000)
     temperature: float = Field(default=0.3)
     auto_key_rotation: bool = Field(default=True)
+    multi_key: bool = Field(default=True)
 
 
 class GroqConfig(BaseSettings):
@@ -510,6 +511,25 @@ def clear_settings_overrides() -> None:
     set_settings_overrides({})
 
 
+def _without_blanking(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop saved empty strings that would erase a value configured in .env.
+
+    Saved dashboard settings override .env at startup. A saved blank (for
+    example a tunnel token that was empty when the copy was stored) must not
+    wipe out a real value the user put in .env.
+    """
+    kept: Dict[str, Any] = {}
+    for key, value in (override or {}).items():
+        base_value = base.get(key) if isinstance(base, dict) else None
+        if isinstance(value, dict):
+            kept[key] = _without_blanking(base_value if isinstance(base_value, dict) else {}, value)
+        elif isinstance(value, str) and value == "" and isinstance(base_value, str) and base_value:
+            continue
+        else:
+            kept[key] = value
+    return kept
+
+
 def _build_settings() -> Settings:
     env_file = _resolve_env_file()
     if env_file != _ENV_FILE:
@@ -533,7 +553,8 @@ def _build_settings() -> Settings:
         base = Settings()
     if not settings_overrides:
         return base
-    merged = _deep_merge(base.model_dump(), settings_overrides)
+    base_dump = base.model_dump()
+    merged = _deep_merge(base_dump, _without_blanking(base_dump, settings_overrides))
     return Settings.model_validate(merged)
 
 

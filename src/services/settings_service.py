@@ -145,14 +145,19 @@ def _build_settings_payload(settings: Settings, overrides: Dict[str, Any]) -> Di
         "gemini": {
             "configured_key_count": sum(
                 bool(key)
-                for key in [
-                    settings.gemini.api_key,
-                    settings.gemini.api_key_1,
-                    settings.gemini.api_key_2,
-                    settings.gemini.api_key_3,
-                ]
+                for key in (
+                    [
+                        settings.gemini.api_key,
+                        settings.gemini.api_key_1,
+                        settings.gemini.api_key_2,
+                        settings.gemini.api_key_3,
+                    ]
+                    if settings.gemini.multi_key
+                    else [settings.gemini.api_key]
+                )
             ),
-            "rotation_enabled": settings.gemini.auto_key_rotation,
+            "multi_key": settings.gemini.multi_key,
+            "rotation_enabled": settings.gemini.auto_key_rotation and settings.gemini.multi_key,
         },
         "overrides_present": bool(overrides),
     }

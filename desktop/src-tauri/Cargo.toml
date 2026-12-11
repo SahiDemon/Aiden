@@ -1,6 +1,6 @@
 [package]
 name = "aiden-desktop"
-version = "2.2.2"
+version = "2.2.3"
 description = "Aiden AI Assistant — Native Windows Desktop Application"
 authors = ["Sahindu"]
 edition = "2021"
