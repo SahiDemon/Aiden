@@ -45,6 +45,8 @@ pub struct DesktopSettings {
     pub show_splash_screen: bool,
     #[serde(default = "default_true")]
     pub show_voice_overlay: bool,
+    #[serde(default = "default_true")]
+    pub show_startup_animation: bool,
     #[serde(default)]
     pub launch_at_startup: bool,
     #[serde(default)]
@@ -70,6 +72,7 @@ impl Default for DesktopSettings {
             minimize_to_tray_on_close: true,
             show_splash_screen: true,
             show_voice_overlay: true,
+            show_startup_animation: true,
             launch_at_startup: false,
             always_on_top: false,
             compact_sidebar: false,
@@ -209,6 +212,9 @@ pub fn merge_settings(current: &DesktopSettings, updates: &serde_json::Value) ->
         }
         if let Some(v) = obj.get("show_voice_overlay").and_then(|v| v.as_bool()) {
             next.show_voice_overlay = v;
+        }
+        if let Some(v) = obj.get("show_startup_animation").and_then(|v| v.as_bool()) {
+            next.show_startup_animation = v;
         }
         if let Some(v) = obj.get("launch_at_startup").and_then(|v| v.as_bool()) {
             next.launch_at_startup = v;
@@ -635,6 +641,9 @@ mod tests {
         assert!(!base.minimize_to_tray_on_startup);
         assert!(base.minimize_to_tray_on_close);
         assert!(base.show_splash_screen);
+        assert!(base.show_startup_animation);
+        let no_anim = merge_settings(&base, &serde_json::json!({ "show_startup_animation": false }));
+        assert!(!no_anim.show_startup_animation);
 
         let updated = merge_settings(
             &base,

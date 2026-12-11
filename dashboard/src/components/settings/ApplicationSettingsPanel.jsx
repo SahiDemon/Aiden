@@ -227,6 +227,15 @@ const ApplicationSettingsPanel = ({ onDesktopSettingsChange }) => {
         />
 
         <AppToggleRow
+          id="app-show-startup-animation"
+          label="Play the startup light animation"
+          hint="Once per launch, dim the desktop briefly and sweep a soft glow around the screen edge with the Aiden mark when Aiden comes online. Needs the floating voice overlay."
+          checked={appSettings.show_startup_animation}
+          onCheckedChange={(v) => void toggleSetting('show_startup_animation', v)}
+          disabled={savingKey === 'show_startup_animation' || !appSettings.show_voice_overlay}
+        />
+
+        <AppToggleRow
           id="app-start-sound"
           label="Play startup chime before greeting"
           hint="Play the soft acoustic startup cue before Aiden speaks the greeting."

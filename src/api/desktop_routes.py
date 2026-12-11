@@ -60,6 +60,7 @@ class DesktopSettingsUpdate(BaseModel):
     minimize_to_tray_on_close: Optional[bool] = None
     show_splash_screen: Optional[bool] = None
     show_voice_overlay: Optional[bool] = None
+    show_startup_animation: Optional[bool] = None
     launch_at_startup: Optional[bool] = None
     always_on_top: Optional[bool] = None
     compact_sidebar: Optional[bool] = None

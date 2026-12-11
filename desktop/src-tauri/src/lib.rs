@@ -72,11 +72,11 @@ fn sync_overlay_bounds(overlay: &tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-fn desktop_overlay_show(app: AppHandle) {
+fn desktop_overlay_show(app: AppHandle) -> bool {
     let state = app.state::<AppState>();
     // Don't overlap the startup splash screen while Aiden is greeting on launch.
     if !state.splash_finished.load(Ordering::SeqCst) {
-        return;
+        return false;
     }
     let enabled = state
         .settings
@@ -84,13 +84,15 @@ fn desktop_overlay_show(app: AppHandle) {
         .map(|g| g.show_voice_overlay)
         .unwrap_or(true);
     if !enabled {
-        return;
+        return false;
     }
     if let Some(overlay) = app.get_webview_window("overlay") {
         sync_overlay_bounds(&overlay);
         let _ = overlay.set_always_on_top(true);
         let _ = overlay.show();
+        return true;
     }
+    false
 }
 
 #[tauri::command]
