@@ -1,11 +1,14 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Zap, RotateCcw, Moon, Power, Leaf, Shield, Search, RefreshCw,
   Gamepad2, Layers, Plus, Trash2, Sparkles, Check, Radar, Cpu, Save,
-  SlidersHorizontal, AlertTriangle, Server, BatteryCharging, X, ShieldCheck
+  SlidersHorizontal, AlertTriangle, Server, BatteryCharging, X, ShieldCheck, Pencil
 } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import api from '../../lib/api'
+import { desktopActions, isDesktopApp } from '../../lib/desktop'
+import ProfileEditor from './ProfileEditor'
+import BoostSummary from './BoostSummary'
 import './booster.css'
 
 const GAUGE_RADIUS = 46
@@ -16,6 +19,16 @@ const formatRam = mb => {
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`
   return `${Math.round(mb)} MB`
 }
+
+const MEMORY_CLEAN_TOGGLES = [
+  { key: 'memory_clean_on_boost', title: 'Clean memory on Boost', desc: 'Run a memory clean after every Boost.' },
+  { key: 'memory_clean_working_sets', title: 'Trim background apps', desc: 'Empties background apps\' working sets, one process at a time; never the foreground game.' },
+  { key: 'memory_clean_file_cache', title: 'System file cache', desc: 'Flushes Windows\' file cache. Files reload from disk when needed.' },
+  { key: 'memory_clean_modified', title: 'Modified page list', desc: 'Writes pending changed pages to disk so they can be reused.' },
+  { key: 'memory_clean_purge_standby', title: 'Standby lists', desc: 'Drops cached pages Windows kept in RAM (low-priority first, then all).' },
+  { key: 'memory_clean_combine', title: 'Combine memory lists', desc: 'Merges identical memory pages.' },
+  { key: 'memory_clean_registry', title: 'Registry cache', desc: 'Flushes the registry hive cache.' },
+]
 
 const ACTION_META = {
   keep: { label: 'Keep', icon: Shield },
@@ -71,6 +84,10 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
   const [working, setWorking] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [wakingKey, setWakingKey] = useState(null)
+  const [cleaning, setCleaning] = useState(false)
+  const [editor, setEditor] = useState(null) // profile being edited in the modal
+  const [editorExe, setEditorExe] = useState('')
+  const [editorAction, setEditorAction] = useState('close')
 
   // New custom profile form
   const [showNewProfile, setShowNewProfile] = useState(false)
@@ -81,7 +98,10 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
   const [customGameName, setCustomGameName] = useState('')
   const [customGameExe, setCustomGameExe] = useState('')
 
-  const loadAll = useCallback(async (quiet = false) => {
+  // resetDraft: replace the in-page rule edits with the saved profile's rules. Background refreshes (after a
+  // boost, a memory clean, a manual refresh) must NOT do that, or unsaved edits and "Keep this time" choices are lost.
+  const loadedProfileRef = useRef(null)
+  const loadAll = useCallback(async (quiet = false, resetDraft = !quiet) => {
     if (!quiet) setLoading(true)
     try {
       const [statusRes, appsRes, profilesRes, gamesRes, servicesRes] = await Promise.all([
@@ -101,7 +121,10 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
       const currentId = profilesRes?.active_profile_id || statusRes?.active_profile_id || 'gaming'
       setActiveProfileId(currentId)
       const currentProfile = list.find(p => p.id === currentId)
-      setDraftRules({ ...(currentProfile?.app_rules || {}) })
+      if (resetDraft || loadedProfileRef.current !== currentId) {
+        setDraftRules({ ...(currentProfile?.app_rules || {}) })
+      }
+      loadedProfileRef.current = currentId
       setWatchedGames(gamesRes?.games || [])
     } catch (error) {
       if (!quiet) toast.error(error.message || 'Could not load Game Booster')
@@ -141,6 +164,27 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
   const elevated = Boolean(status?.elevated)
   const adminLabel = elevated ? 'Retry' : 'Retry as admin'
   const busyKey = key => wakingKey === key || wakingKey === '__admin__'
+
+  // What the last boost really did, versus what the profile asked for (honest banner + Apply changes).
+  const lastApply = session?.last_apply || null
+  const appliedRules = session?.applied_rules || {}
+  const changedCount = lastApply?.changed?.length ?? 0
+  const notRunning = lastApply?.not_running || []
+  const runningKeys = useMemo(() => new Set(apps.map(a => a.key)), [apps])
+  const pendingRuleKeys = useMemo(() => {
+    if (!isActive) return []
+    const wasNotRunning = new Set(notRunning.map(item => item.key))
+    return Object.entries(draftRules)
+      .filter(([key, action]) => {
+        if (action === 'keep') return false
+        if (appliedRules[key] !== action) return true
+        // Rule was recorded at boost time but matched nothing; it is pending again once the app is running.
+        return wasNotRunning.has(key) && runningKeys.has(key)
+      })
+      .map(([key]) => key)
+  }, [isActive, draftRules, appliedRules, notRunning, runningKeys])
+  const profileMismatch = isActive && Boolean(session?.profile_id) && session.profile_id !== activeProfileId
+  const hasPendingChanges = pendingRuleKeys.length > 0 || profileMismatch
 
   const mem = status?.memory || { percent: 0, used_gb: 0, total_gb: 0, available_gb: 0 }
   const gaugeOffset = GAUGE_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, mem.percent || 0)) / 100)
@@ -184,6 +228,32 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
     })
   }
 
+  const handleCleanMemory = async () => {
+    setCleaning(true)
+    try {
+      const res = await api.cleanBoosterMemory()
+      if (res?.status) setStatus(res.status)
+      const noteworthy = res?.cooldown || res?.busy || (res?.needs_admin && !res?.freed_mb)
+      if (noteworthy) toast.error(res?.message || 'Could not clean memory', { duration: 7000 })
+      else toast.success(res?.message || 'Memory cleaned', { duration: 7000 })
+      loadAll(true)
+    } catch (error) {
+      toast.error(error.message || 'Could not clean memory')
+    } finally {
+      setCleaning(false)
+    }
+  }
+
+  const handleEnableAdminMode = async () => {
+    toast('Windows will ask once for Administrator permission…', { duration: 4000 })
+    try {
+      await desktopActions.enableAdminMode()
+      toast.success('Admin mode enabled. Restart Aiden to run it elevated.', { duration: 7000 })
+    } catch (error) {
+      toast.error(typeof error === 'string' ? error : error?.message || 'Could not enable Admin mode')
+    }
+  }
+
   const handleBoost = async () => {
     setWorking(true)
     try {
@@ -192,7 +262,9 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
         setStatus(res.status)
         onActiveChange?.(Boolean(res.status.active))
       }
-      toast.success(res?.message || 'PC boosted!')
+      const nothingChanged = (res?.changed?.length || 0) === 0
+      if (nothingChanged && (res?.not_running?.length || 0) > 0) toast(res?.message || 'Nothing needed changing', { duration: 7000 })
+      else toast.success(res?.message || 'PC boosted!', { duration: 6000 })
       await loadAll(true)
     } catch (error) {
       toast.error(error.message || 'Boost failed')
@@ -268,7 +340,7 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
         set_active: true,
       })
       toast.success(`Saved app rules to ${activeProfile.name}`)
-      await loadAll(true)
+      await loadAll(true, true)
     } catch (error) {
       toast.error(error.message || 'Could not save profile')
     }
@@ -279,7 +351,8 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
       await api.activateBoosterProfile(profile.id)
       setActiveProfileId(profile.id)
       setDraftRules({ ...(profile.app_rules || {}) })
-      toast.success(`Switched to ${profile.name}`)
+      if (isActive) toast.success(`Switched to ${profile.name}. Press Apply changes to use it for the current boost.`, { duration: 6000 })
+      else toast.success(`Switched to ${profile.name}`)
     } catch (error) {
       toast.error(error.message || 'Could not switch profile')
     }
@@ -303,9 +376,76 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
       setNewProfileDesc('')
       setShowNewProfile(false)
       toast.success(`Created profile "${name}"`)
-      await loadAll(true)
+      await loadAll(true, true)
     } catch (error) {
       toast.error(error.message || 'Could not create profile')
+    }
+  }
+
+  const openProfileEditor = profile => {
+    setEditor({
+      id: profile.id,
+      builtin: Boolean(profile.builtin),
+      name: profile.name || '',
+      description: profile.description || '',
+      switch_power_plan: profile.switch_power_plan ?? true,
+      power_plan_mode: profile.power_plan_mode || 'high_performance',
+      app_rules: { ...(profile.app_rules || {}) },
+    })
+    setEditorExe('')
+    setEditorAction('close')
+  }
+
+  const editorSetRule = (exe, action) =>
+    setEditor(prev => ({ ...prev, app_rules: { ...prev.app_rules, [exe]: action } }))
+
+  const editorRemoveRule = exe =>
+    setEditor(prev => {
+      const next = { ...prev.app_rules }
+      delete next[exe]
+      return { ...prev, app_rules: next }
+    })
+
+  const handleEditorAddRule = event => {
+    event.preventDefault()
+    const raw = editorExe.trim().toLowerCase()
+    if (!raw) return
+    const exe = raw.includes('.') ? raw : `${raw}.exe`
+    editorSetRule(exe, editorAction)
+    setEditorExe('')
+  }
+
+  const handleEditorSave = async () => {
+    if (!editor || !editor.name.trim()) {
+      toast.error('Give the profile a name')
+      return
+    }
+    try {
+      await api.upsertBoosterProfile(editor.id, {
+        name: editor.name.trim(),
+        description: editor.description.trim(),
+        switch_power_plan: editor.switch_power_plan,
+        power_plan_mode: editor.power_plan_mode,
+        app_rules: editor.app_rules,
+        set_active: editor.id === activeProfileId,
+      })
+      toast.success(`Saved ${editor.name.trim()}`)
+      setEditor(null)
+      await loadAll(true, true)
+    } catch (error) {
+      toast.error(error.message || 'Could not save profile')
+    }
+  }
+
+  const handleEditorReset = async () => {
+    if (!editor?.builtin) return
+    try {
+      const res = await api.resetBoosterProfile(editor.id)
+      toast.success(res?.message || 'Profile reset to default')
+      setEditor(null)
+      await loadAll(true, true)
+    } catch (error) {
+      toast.error(error.message || 'Could not reset profile')
     }
   }
 
@@ -313,7 +453,7 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
     try {
       await api.deleteBoosterProfile(profile.id)
       toast.success(`Deleted ${profile.name}`)
-      await loadAll(true)
+      await loadAll(true, true)
     } catch (error) {
       toast.error(error.message || 'Could not delete profile')
     }
@@ -481,12 +621,26 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
                 <Gamepad2 size={11} />
                 Auto-Boost {status?.settings?.auto_boost_enabled ? 'On' : 'Off'}
               </span>
+              {status && !elevated && (
+                <span
+                  className="booster-pill"
+                  title="Aiden isn't running as Administrator, so Clean memory can only trim background apps. Admin mode starts Aiden elevated with a single Windows prompt."
+                >
+                  <ShieldCheck size={11} />
+                  Admin mode off
+                  {isDesktopApp() && (
+                    <button type="button" className="booster-wake-btn" onClick={handleEnableAdminMode} style={{ marginLeft: 6 }}>
+                      Enable
+                    </button>
+                  )}
+                </span>
+              )}
             </div>
 
             <h1>{isActive ? 'PC is Boosted' : 'Game Booster & App Manager'}</h1>
             <p className="booster-hero-desc">
               {isActive
-                ? `${managedApps.length} app${managedApps.length === 1 ? '' : 's'} closed or super-sleeping${session?.active_power_plan ? ` · ${session.active_power_plan} power` : ''}. Restore everything in one click when you finish.`
+                ? `${managedApps.length} app${managedApps.length === 1 ? '' : 's'} changed${lastApply ? ` of ${lastApply.rule_count} in the profile` : ''}${notRunning.length ? `; ${notRunning.length} profile app${notRunning.length === 1 ? ' wasn\'t' : 's weren\'t'} running, so nothing was needed` : ''}${session?.active_power_plan ? ` · ${session.active_power_plan} power` : ''}. Restore everything in one click when you finish.`
                 : 'Close or Super Sleep background apps before gaming, switch to High Performance power, and wake everything back up cleanly.'}
             </p>
 
@@ -501,14 +655,31 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
 
           <div className="booster-cta-col">
             {isActive ? (
-              <button
-                className="booster-primary-btn restore"
-                onClick={handleRestoreAll}
-                disabled={!connected || working}
-              >
-                <RotateCcw size={17} className={working ? 'booster-spin' : ''} />
-                {working ? 'Restoring…' : 'Restore All Apps'}
-              </button>
+              <>
+                {hasPendingChanges && (
+                  <button
+                    className="booster-primary-btn"
+                    onClick={handleBoost}
+                    disabled={!connected || working}
+                    title="Apply the profile and rule changes you made since the boost started"
+                  >
+                    <Zap size={17} className={working ? 'booster-spin' : ''} />
+                    {working
+                      ? 'Applying…'
+                      : profileMismatch
+                        ? `Apply ${activeProfile?.name || 'profile'}`
+                        : `Apply changes (${pendingRuleKeys.length})`}
+                  </button>
+                )}
+                <button
+                  className="booster-primary-btn restore"
+                  onClick={handleRestoreAll}
+                  disabled={!connected || working}
+                >
+                  <RotateCcw size={17} className={working ? 'booster-spin' : ''} />
+                  {working && !hasPendingChanges ? 'Restoring…' : 'Restore All Apps'}
+                </button>
+              </>
             ) : (
               <button
                 className="booster-primary-btn"
@@ -521,14 +692,39 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
             )}
             <button
               className="booster-secondary-btn"
+              onClick={handleCleanMemory}
+              disabled={!connected || cleaning}
+              title="Clears Windows' cached memory and trims background apps (never the game you're in). Most of it is cache, so apps may reload pages. System-wide steps need Admin mode."
+            >
+              <Sparkles size={13} className={cleaning ? 'booster-spin' : ''} />
+              {cleaning ? 'Cleaning…' : 'Clean memory'}
+            </button>
+            <button
+              className="booster-secondary-btn"
               onClick={() => loadAll(true)}
               disabled={!connected || loading}
             >
               <RefreshCw size={13} className={loading ? 'booster-spin' : ''} />
               Refresh apps
             </button>
+            {status?.last_clean && (
+              <small className="booster-clean-note">Last clean: {status.last_clean.message}</small>
+            )}
           </div>
         </section>
+
+        {isActive && lastApply && subTab === 'apps' && (
+          <BoostSummary
+            lastApply={lastApply}
+            summary={status?.last_boost_summary}
+            changedCount={changedCount}
+            notRunning={notRunning}
+            hasPendingChanges={hasPendingChanges}
+            profileMismatch={profileMismatch}
+            activeProfileName={activeProfile?.name}
+            pendingCount={pendingRuleKeys.length}
+          />
+        )}
 
         {/* Sub-navigation */}
         <div className="booster-subnav">
@@ -853,6 +1049,15 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
                       >
                         {selected ? 'Active Profile' : 'Use Profile'}
                       </button>
+                      <button
+                        className="booster-secondary-btn"
+                        onClick={() => openProfileEditor(profile)}
+                        aria-label={`Edit ${profile.name}`}
+                        style={{ flex: '0 0 auto' }}
+                      >
+                        <Pencil size={13} />
+                        Edit
+                      </button>
                       {!profile.builtin && (
                         <button
                           className="booster-secondary-btn"
@@ -992,6 +1197,53 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
             </div>
 
             <div className="booster-settings-grid">
+              {/* Memory clean (Mem Reduct style) */}
+              <div className="booster-setting-group">
+                <h3><Sparkles size={14} /> Memory Clean</h3>
+                <small className="booster-hero-desc" style={{ display: 'block', marginBottom: 8 }}>
+                  Frees Windows' cached memory like Mem Reduct, in this order. Most of it is cache that Windows refills as needed, so apps may
+                  reload pages afterwards and apps on HDD drives can stutter briefly. The foreground game, Aiden and protected apps are never trimmed.
+                  The system-wide steps need Admin mode.
+                </small>
+                {MEMORY_CLEAN_TOGGLES.map(({ key, title, desc }) => {
+                  const on = Boolean(status?.settings?.[key] ?? true)
+                  return (
+                    <div className="booster-toggle-row" key={key}>
+                      <div>
+                        <strong>{title}</strong>
+                        <small>{desc}</small>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label={title}
+                        aria-checked={on}
+                        className={`booster-switch ${on ? 'on' : ''}`}
+                        onClick={() => updateSetting({ [key]: !on })}
+                      />
+                    </div>
+                  )
+                })}
+                <div className="booster-toggle-row">
+                  <div>
+                    <strong>Auto clean above</strong>
+                    <small>Clean when RAM use crosses this level (at most every 10 minutes, only in Admin mode).</small>
+                  </div>
+                  <select
+                    className="booster-select-input"
+                    aria-label="Auto clean threshold"
+                    value={String(status?.settings?.auto_clean_threshold_percent || 0)}
+                    onChange={e => updateSetting({ auto_clean_threshold_percent: Number(e.target.value) }, 'Auto clean updated')}
+                  >
+                    <option value="0">Off</option>
+                    <option value="80">80%</option>
+                    <option value="85">85%</option>
+                    <option value="90">90%</option>
+                    <option value="95">95%</option>
+                  </select>
+                </div>
+              </div>
+
               {/* Power & Performance */}
               <div className="booster-setting-group">
                 <h3><Zap size={14} /> Power & CPU Tuning</h3>
@@ -1233,6 +1485,24 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
           </section>
         )}
       </div>
+
+      {editor && (
+        <ProfileEditor
+          editor={editor}
+          setEditor={setEditor}
+          apps={apps}
+          exe={editorExe}
+          setExe={setEditorExe}
+          action={editorAction}
+          setAction={setEditorAction}
+          onSetRule={editorSetRule}
+          onRemoveRule={editorRemoveRule}
+          onAddRule={handleEditorAddRule}
+          onSave={handleEditorSave}
+          onReset={handleEditorReset}
+          onClose={() => setEditor(null)}
+        />
+      )}
     </div>
   )
 }

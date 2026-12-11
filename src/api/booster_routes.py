@@ -58,6 +58,15 @@ class BoosterSettingsUpdateRequest(BaseModel):
     stop_services_enabled: Optional[bool] = None
     services_to_stop: Optional[List[str]] = None
     notify_on_auto_boost: Optional[bool] = None
+    memory_clean_on_boost: Optional[bool] = None
+    memory_clean_cooldown_seconds: Optional[int] = None
+    memory_clean_working_sets: Optional[bool] = None
+    memory_clean_file_cache: Optional[bool] = None
+    memory_clean_modified: Optional[bool] = None
+    memory_clean_purge_standby: Optional[bool] = None
+    memory_clean_combine: Optional[bool] = None
+    memory_clean_registry: Optional[bool] = None
+    auto_clean_threshold_percent: Optional[int] = None
 
 
 class ProtectedExtrasUpdateRequest(BaseModel):
@@ -88,6 +97,23 @@ async def trigger_boost(payload: BoostRequest) -> Dict[str, Any]:
     if not result.get("success"):
         raise HTTPException(status_code=400, detail=result.get("message", "Boost failed"))
     return result
+
+
+@router.post("/memory/clean")
+@router.post("/clean-memory")
+async def clean_memory() -> Dict[str, Any]:
+    """Free cached memory like Mem Reduct. System-wide steps need Admin mode; no UAC prompt is shown."""
+    booster = get_game_booster()
+    return await booster.clean_memory(trigger="manual")
+
+
+@router.post("/profiles/{profile_id}/reset")
+async def reset_profile(profile_id: str) -> Dict[str, Any]:
+    booster = get_game_booster()
+    ok, msg, profile = booster.reset_profile(profile_id)
+    if not ok:
+        raise HTTPException(status_code=404 if profile is None and "built-in" in msg else 400, detail=msg)
+    return {"success": True, "message": msg, "profile": profile}
 
 
 @router.post("/restore")

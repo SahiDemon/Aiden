@@ -19,7 +19,9 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import psutil
 
+from src.execution.memory_cleaner import MemoryCleaner, _SHELL_PARENTS
 from src.execution.system_controller import SystemController, get_system_controller
+from src.utils.elevation import is_elevated, launch_with_shell_token, open_in_explorer
 from src.utils.booster_store import (
     BoosterStore,
     CURATED_WINDOWS_SERVICES,
@@ -400,6 +402,22 @@ class Win32ProcessOps:
             if cwd and Path(cwd).exists():
                 kwargs["cwd"] = cwd
             if sys.platform == "win32":
+                # Aiden may run elevated (Admin mode); relaunched apps must run as the normal user.
+                if is_elevated():
+                    started, error = launch_with_shell_token([exe], cwd)
+                    if started:
+                        return True, "ok"
+                    if error == _ERROR_ELEVATION_REQUIRED:
+                        # The app's manifest needs Administrator: never a surprise UAC on an automatic restore.
+                        if not allow_elevation_prompt:
+                            return False, "elevation_required"
+                        ok, reason, _ = Win32ProcessOps._shell_execute(exe, cwd=cwd, verb="runas")
+                        return ok, ("ok" if ok else reason)
+                    # No usable shell token: let explorer open it unelevated, but only for a user-triggered restore
+                    # (explorer shows UAC for admin-manifest apps). Never fall through to an elevated Popen.
+                    if allow_elevation_prompt and open_in_explorer(exe):
+                        return True, "ok"
+                    return False, "error"
                 base_flags = (
                     subprocess.DETACHED_PROCESS
                     | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -408,7 +426,7 @@ class Win32ProcessOps:
                 kwargs["creationflags"] = base_flags | breakaway
                 try:
                     subprocess.Popen([exe], **kwargs)
-                    return True
+                    return True, "ok"
                 except PermissionError:
                     kwargs["creationflags"] = base_flags
             subprocess.Popen([exe], **kwargs)
@@ -480,11 +498,13 @@ class GameBooster:
         store: Optional[BoosterStore] = None,
         system_controller: Optional[SystemController] = None,
         win32_ops: Optional[Win32ProcessOps] = None,
+        memory_cleaner: Optional[MemoryCleaner] = None,
     ):
         self.store = store or BoosterStore()
         self.system_controller = system_controller or get_system_controller()
         self.win32 = win32_ops or Win32ProcessOps()
         self._lock = asyncio.Lock()
+        self._cleaner = memory_cleaner or MemoryCleaner()
         self._config = self.store.load_config()
         self._session_state = self.store.load_session_state()
 
@@ -496,6 +516,13 @@ class GameBooster:
             protected.add(me.pid)
             for parent in me.parents():
                 protected.add(parent.pid)
+                # Cover the whole app tree (WebView2 helpers under the desktop shell), but never the
+                # children of explorer/svchost/terminals, which would shield every app.
+                try:
+                    if parent.name().lower() not in _SHELL_PARENTS:
+                        protected.update(c.pid for c in parent.children(recursive=True))
+                except Exception:
+                    pass
             for child in me.children(recursive=True):
                 protected.add(child.pid)
         except Exception:
@@ -712,6 +739,42 @@ class GameBooster:
         self.store.save_config(self._config)
         return cleaned
 
+    # ---- System RAM clean (Mem Reduct style, see memory_cleaner.py) ----
+
+    def _watched_game_exes(self) -> List[str]:
+        return [str(g.get("exe") or "").lower() for g in self._config.get("watched_games", []) if g.get("exe")]
+
+    def _active_trigger_exe(self) -> Optional[str]:
+        session = self._session_state.get("active_session") or {}
+        trigger = str(session.get("trigger") or "")
+        return trigger.split("auto:", 1)[1].lower() if trigger.startswith("auto:") else None
+
+    async def clean_memory(self, trigger: str = "manual", trigger_exe: Optional[str] = None) -> Dict[str, Any]:
+        """Free cached memory and trim BACKGROUND apps (never the foreground game, Aiden or protected apps).
+
+        System-wide steps need Administrator (Aiden's Admin mode starts it elevated); without it they
+        are skipped with a clear reason and the per-process trim still runs. No UAC prompt here.
+        """
+        result = await asyncio.to_thread(
+            self._cleaner.clean,
+            settings=self._config.get("settings", {}),
+            protected_names=self._protected_exe_names(),
+            self_pids=self._self_protected_pids(),
+            watched_games=self._watched_game_exes(),
+            trigger_exe=trigger_exe or self._active_trigger_exe(),
+        )
+        result = dict(result)
+        result["trigger"] = trigger
+        result["at"] = _now_iso()
+        if result.get("steps"):
+            self._session_state["last_clean"] = {
+                k: result.get(k) for k in ("freed_mb", "trimmed_processes", "at", "message", "needs_admin")
+            }
+            self.store.save_session_state(self._session_state)
+            await self._broadcast_status("memory_cleaned")
+        result["status"] = self.get_status()
+        return result
+
     def get_status(self) -> Dict[str, Any]:
         session = self._session_state.get("active_session")
         apps = session.get("apps", []) if session else []
@@ -738,6 +801,8 @@ class GameBooster:
             "elevated": self.win32.is_elevated(),
             "pending_restore": list(self._session_state.get("pending_restore") or []),
             "memory": self._get_memory_stats(),
+            "last_clean": self._session_state.get("last_clean"),
+            "last_boost_summary": self._session_state.get("last_boost_summary"),
             "history": self._session_state.get("history", [])[-5:],
         }
 
@@ -785,6 +850,10 @@ class GameBooster:
                     "apps": [],
                 }
                 existing_by_key = {}
+            if existing and profile["id"] != session.get("profile_id"):
+                # Applying a different profile on top of a running boost: the session now follows it.
+                session["profile_id"] = profile["id"]
+                session["profile_name"] = profile["name"]
 
             # Switch power plan if configured, respecting the battery/AC guard.
             settings = self._config.get("settings", {})
@@ -797,13 +866,21 @@ class GameBooster:
                 should_switch_power = False
                 session["power_plan_skipped_reason"] = "on_battery"
 
+            power_changed = False
             if should_switch_power and not session.get("previous_power_plan"):
                 prev_plan = await self.system_controller.get_active_power_plan()
-                plan_mode = settings.get("power_plan_mode") or profile.get("power_plan_mode") or "high_performance"
+                # The profile's own plan wins; the global setting is only the fallback.
+                plan_mode = profile.get("power_plan_mode") or settings.get("power_plan_mode") or "high_performance"
                 ok, plan_res = await self.system_controller.set_power_plan(plan_mode)
                 if ok and prev_plan:
                     session["previous_power_plan"] = prev_plan
                     session["active_power_plan"] = (plan_res or {}).get("name") or plan_mode
+                    power_changed = True
+            power_summary = {
+                "changed": power_changed,
+                "name": session.get("active_power_plan"),
+                "skipped_reason": session.get("power_plan_skipped_reason") if not should_switch_power else None,
+            }
 
             # Optionally stop selected non-essential Windows services that are currently running.
             if settings.get("stop_services_enabled", False) and not session.get("stopped_services"):
@@ -833,15 +910,30 @@ class GameBooster:
 
             affected_now: List[Dict[str, Any]] = []
             skipped_now: List[Dict[str, Any]] = []
+            not_running: List[Dict[str, Any]] = []
+            protected_rules: List[Dict[str, Any]] = []
+            already_managed = 0
             for key, action in rules.items():
                 if action == "keep":
                     continue
                 group = running_groups.get(key)
-                if not group or group.get("protected"):
+                if not group:
+                    # Rule matched nothing: the app simply wasn't running (protected apps are filtered out too).
+                    if key in self._protected_exe_names():
+                        protected_rules.append({"key": key, "display_name": _friendly_app_name(key), "action": action})
+                    else:
+                        not_running.append({
+                            "key": key,
+                            "display_name": _friendly_app_name(key),
+                            "action": action,
+                        })
+                    continue
+                if group.get("protected"):
                     continue
                 # Skip if already managed and unrestored in this session.
                 prev_record = existing_by_key.get(key)
                 if prev_record and not prev_record.get("restored"):
+                    already_managed += 1
                     continue
                 if action == "suspend" and group.get("suspended"):
                     # Already frozen by something else: suspending again would stack the suspend count
@@ -883,6 +975,22 @@ class GameBooster:
             for item in skipped_now:
                 prev_skipped[item["key"]] = item
             session["skipped"] = list(prev_skipped.values())
+            # What this profile asked for versus what actually happened (drives the dashboard's honest banner).
+            rule_count = sum(1 for a in rules.values() if a != "keep")
+            session["applied_rules"] = {k: v for k, v in rules.items() if v != "keep"}
+            session["last_apply"] = {
+                "profile_id": profile["id"],
+                "profile_name": profile["name"],
+                "at": _now_iso(),
+                "rule_count": rule_count,
+                "changed": [
+                    {"key": a["key"], "display_name": a["display_name"], "action": a["action"]}
+                    for a in affected_now
+                ],
+                "already_managed": already_managed,
+                "not_running": not_running,
+                "skipped_count": len(skipped_now),
+            }
             ram_after_mb = self._get_memory_used_mb()
             measured_freed = max(0.0, round(ram_before_mb - ram_after_mb, 1))
             estimated_freed = round(sum(a.get("memory_mb", 0.0) for a in affected_now if a["action"] in ("closed", "suspended")), 1)
@@ -902,35 +1010,98 @@ class GameBooster:
                 self._session_state["active_session"] = None
             self.store.save_session_state(self._session_state)
 
+            memory_clean: Optional[Dict[str, Any]] = None
+            if settings.get("memory_clean_on_boost", True):
+                try:
+                    memory_clean = await self.clean_memory(
+                        trigger=trigger, trigger_exe=trigger.split("auto:", 1)[1].lower() if trigger.startswith("auto:") else None
+                    )
+                    memory_clean.pop("status", None)
+                except Exception as exc:
+                    logger.warning("Memory clean during boost failed: %s", exc)
+
+            apps_freed_mb = round(sum(a.get("memory_mb", 0.0) for a in affected_now if a["action"] in ("closed", "suspended")), 1)
+            changed = [
+                {"key": a["key"], "display_name": a["display_name"], "action": a["action"]} for a in affected_now
+            ]
+            summary = {
+                "profile_name": profile["name"],
+                "applied": changed,
+                "skipped": skipped_now,
+                "not_running": not_running,
+                "protected": protected_rules,
+                "power_plan": power_summary,
+                "memory_clean": memory_clean,
+                "apps_ram_freed_mb": apps_freed_mb,
+                "at": _now_iso(),
+            }
+            self._session_state["last_boost_summary"] = {
+                k: v for k, v in summary.items() if k != "memory_clean"
+            } | {"memory_clean": (
+                {k: memory_clean.get(k) for k in ("freed_mb", "trimmed_processes", "needs_admin", "elevated", "message", "steps")}
+                if memory_clean else None
+            )}
+            self.store.save_session_state(self._session_state)
+
             await self._broadcast_status("boosted")
 
-            closed_n = sum(1 for a in affected_now if a["action"] == "closed")
-            sleep_n = sum(1 for a in affected_now if a["action"] == "suspended")
-            eco_n = sum(1 for a in affected_now if a["action"] == "eco")
-            freed_gb = round(session["ram_freed_mb"] / 1024, 2)
-            parts = []
-            if closed_n:
-                parts.append(f"closed {closed_n}")
-            if sleep_n:
-                parts.append(f"super-slept {sleep_n}")
-            if eco_n:
-                parts.append(f"throttled {eco_n}")
-            if skipped_now:
-                admin_n = sum(1 for s in skipped_now if s.get("needs_admin"))
-                parts.append(
-                    f"couldn't touch {len(skipped_now)}"
-                    + (f" ({admin_n} need Administrator — use Retry as admin)" if admin_n else "")
-                )
-            summary_text = ", ".join(parts) if parts else "no matching background apps needed changes"
-            freed_text = f" (~{freed_gb:.2f} GB RAM freed)" if session["ram_freed_mb"] >= 50 else ""
-            message = f"{profile['name']} active: {summary_text}{freed_text}."
+            message = self._boost_message(profile["name"], affected_now, skipped_now, not_running, apps_freed_mb, memory_clean)
 
             return {
                 "success": True,
                 "message": message,
+                "summary": summary,
                 "skipped": skipped_now,
+                "not_running": not_running,
+                "changed": changed,
+                "memory_clean": memory_clean,
                 "status": self.get_status(),
             }
+
+    @staticmethod
+    def _name_list(records: List[Dict[str, Any]], limit: int = 3) -> str:
+        names = [str(r.get("display_name") or r.get("key")) for r in records]
+        text = ", ".join(names[:limit])
+        return text + (f" +{len(names) - limit} more" if len(names) > limit else "")
+
+    def _boost_message(
+        self,
+        profile_name: str,
+        affected: List[Dict[str, Any]],
+        skipped: List[Dict[str, Any]],
+        not_running: List[Dict[str, Any]],
+        apps_freed_mb: float,
+        memory_clean: Optional[Dict[str, Any]],
+    ) -> str:
+        """Short, honest sentence: apps changed (max 3 named), what failed, what wasn't running, cache freed separately."""
+        parts: List[str] = []
+        for action, verb in (("closed", "closed"), ("suspended", "put to sleep"), ("eco", "throttled")):
+            group = [a for a in affected if a["action"] == action]
+            if group:
+                parts.append(f"{verb} {self._name_list(group)}")
+        if skipped:
+            admin_n = sum(1 for s in skipped if s.get("needs_admin"))
+            parts.append(
+                f"couldn't touch {self._name_list(skipped)}"
+                + (f" ({admin_n} need Administrator, use Retry as admin)" if admin_n else "")
+            )
+        message = f"{profile_name} active: " + (", ".join(parts) if parts else "no matching background apps needed changes")
+        if apps_freed_mb >= 50:
+            message += f" (~{apps_freed_mb / 1024:.2f} GB from apps)"
+        message += "."
+        if not_running:
+            n = len(not_running)
+            message += f" {n} other profile app{'s' if n != 1 else ''} {'were' if n != 1 else 'was'}n't running."
+        if memory_clean:
+            if memory_clean.get("cooldown") or memory_clean.get("busy"):
+                pass
+            elif memory_clean.get("freed_mb", 0) >= 50:
+                mb = memory_clean["freed_mb"]
+                amount = f"{mb / 1024:.1f} GB" if mb >= 1024 else f"{mb:.0f} MB"
+                message += f" Cleaned about {amount} of cached memory."
+            elif memory_clean.get("needs_admin"):
+                message += " Memory cleaning needs Admin mode."
+        return message
 
     @staticmethod
     def _skipped_entry(
@@ -1616,6 +1787,17 @@ class GameBooster:
         self.store.save_config(self._config)
         return normalized
 
+    def reset_profile(self, profile_id: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Put a built-in profile back to its shipped rules and settings."""
+        from src.utils.booster_store import default_booster_config
+
+        default = default_booster_config()["profiles"].get(profile_id)
+        if not default:
+            return False, "Only built-in profiles can be reset to default.", None
+        self._config["profiles"][profile_id] = self.store._normalize_profile(profile_id, default)
+        self.store.save_config(self._config)
+        return True, f"{default['name']} reset to its defaults.", self._config["profiles"][profile_id]
+
     def set_active_profile(self, profile_id: str) -> bool:
         if profile_id not in self._config.get("profiles", {}):
             return False
@@ -1652,6 +1834,15 @@ class GameBooster:
             "stop_services_enabled",
             "services_to_stop",
             "notify_on_auto_boost",
+            "memory_clean_on_boost",
+            "memory_clean_cooldown_seconds",
+            "memory_clean_working_sets",
+            "memory_clean_file_cache",
+            "memory_clean_modified",
+            "memory_clean_purge_standby",
+            "memory_clean_combine",
+            "memory_clean_registry",
+            "auto_clean_threshold_percent",
         }
         settings = self._config.setdefault("settings", {})
         for key, value in updates.items():

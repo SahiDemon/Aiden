@@ -18,6 +18,10 @@ jest.mock('../../lib/api', () => ({
     retryBoosterAsAdmin: jest.fn(),
     dismissBoosterApps: jest.fn(),
     updateBoosterSettings: jest.fn(),
+    cleanBoosterMemory: jest.fn(),
+    upsertBoosterProfile: jest.fn(),
+    resetBoosterProfile: jest.fn(),
+    activateBoosterProfile: jest.fn(),
   },
 }))
 
@@ -183,5 +187,231 @@ describe('BoosterPage', () => {
     expect(container.textContent).toContain('Advanced Boost & Safety Controls')
     expect(container.textContent).toContain('Windows Search Indexer')
     expect(container.textContent).toContain('msiafterburner.exe')
+  })
+
+  const findButton = re => Array.from(container.querySelectorAll('button')).find(b => re.test(b.textContent.trim()))
+
+  test('Clean memory button calls the API and reports the honest message', async () => {
+    const { toast } = require('react-hot-toast')
+    api.cleanBoosterMemory.mockResolvedValue({
+      success: true,
+      freed_mb: 900,
+      message: 'Freed about 900 MB (cleared the system cache). Most of this is cache Windows refills as needed, so some apps may reload pages.',
+    })
+    await act(async () => {
+      root.render(<BoosterPage connected={true} />)
+    })
+    await flush()
+    const btn = findButton(/^Clean memory$/i)
+    expect(btn).toBeTruthy()
+    await act(async () => {
+      btn.click()
+    })
+    await flush()
+    expect(api.cleanBoosterMemory).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('reload pages'), expect.anything())
+  })
+
+  test('boosted banner is honest about apps that were not running and offers Apply changes', async () => {
+    api.getBoosterStatus.mockResolvedValue({
+      active: true,
+      active_profile_id: 'gaming',
+      session: {
+        profile_id: 'gaming',
+        profile_name: 'Gaming Boost',
+        apps: [
+          { key: 'chrome.exe', display_name: 'Google Chrome', action: 'closed', memory_mb: 1800, restored: false },
+          { key: 'discord.exe', display_name: 'Discord', action: 'eco', memory_mb: 420, restored: false },
+        ],
+        // Applied before the user added a new rule for discord (now suspend instead of eco).
+        applied_rules: { 'chrome.exe': 'close', 'discord.exe': 'eco', 'slack.exe': 'close' },
+        last_apply: {
+          profile_id: 'gaming', profile_name: 'Gaming Boost', rule_count: 17, skipped_count: 0, already_managed: 0,
+          changed: [{ key: 'chrome.exe', display_name: 'Google Chrome', action: 'closed' }, { key: 'discord.exe', display_name: 'Discord', action: 'eco' }],
+          not_running: Array.from({ length: 15 }, (_, i) => ({ key: `app${i}.exe`, display_name: `App ${i}`, action: 'close' })),
+        },
+      },
+      summary: { closed_count: 1, suspended_count: 0, eco_count: 1, total_managed: 2, ram_freed_mb: 1800 },
+      settings: { auto_boost_enabled: true },
+      memory: { percent: 42, used_gb: 13.4, total_gb: 32, available_gb: 18.6 },
+    })
+    api.getBoosterProfiles.mockResolvedValue({
+      active_profile_id: 'gaming',
+      profiles: [{ id: 'gaming', name: 'Gaming Boost', builtin: true, switch_power_plan: true, app_rules: { 'chrome.exe': 'close', 'discord.exe': 'suspend' } }],
+    })
+    api.triggerBoost.mockResolvedValue({ success: true, message: 'ok', changed: [], not_running: [] })
+
+    await act(async () => {
+      root.render(<BoosterPage connected={true} />)
+    })
+    await flush()
+
+    expect(container.textContent).toContain('2 apps changed of 17 in the profile')
+    expect(container.textContent).toContain("15 profile apps weren't running")
+    expect(container.textContent).toContain('App 3')
+    const apply = findButton(/^Apply changes \(1\)$/)
+    expect(apply).toBeTruthy()
+    await act(async () => {
+      apply.click()
+    })
+    await flush()
+    expect(api.triggerBoost).toHaveBeenCalledWith('gaming', { 'chrome.exe': 'close', 'discord.exe': 'suspend' })
+  })
+
+  test('profile editor edits name, rules and power plan, and resets a built-in', async () => {
+    api.upsertBoosterProfile.mockResolvedValue({ success: true })
+    api.resetBoosterProfile.mockResolvedValue({ success: true, message: 'Gaming Boost reset to its defaults.' })
+    await act(async () => {
+      root.render(<BoosterPage connected={true} />)
+    })
+    await flush()
+    const profilesTab = Array.from(container.querySelectorAll('button[role="tab"]')).find(b => /Profiles/i.test(b.textContent))
+    await act(async () => {
+      profilesTab.click()
+    })
+    await flush()
+    await act(async () => {
+      container.querySelector('button[aria-label="Edit Gaming Boost"]').click()
+    })
+    const dialog = container.querySelector('[role="dialog"]')
+    expect(dialog).toBeTruthy()
+
+    const setInput = (el, value) => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      setter.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const nameInput = dialog.querySelector('label.booster-field input')
+    await act(async () => {
+      setInput(nameInput, 'My Gaming')
+    })
+    await act(async () => {
+      setInput(dialog.querySelector('input[aria-label="App executable"]'), 'obs64')
+    })
+    await act(async () => {
+      dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    await act(async () => {
+      dialog.querySelector('button[aria-label="Remove discord.exe"]').click()
+    })
+    await act(async () => {
+      dialog.querySelector('button[aria-label="Switch power plan"]').click()
+    })
+    const save = Array.from(dialog.querySelectorAll('button')).find(b => /Save profile/.test(b.textContent))
+    await act(async () => {
+      save.click()
+    })
+    await flush()
+    expect(api.upsertBoosterProfile).toHaveBeenCalledWith('gaming', expect.objectContaining({
+      name: 'My Gaming',
+      switch_power_plan: false,
+      app_rules: { 'chrome.exe': 'close', 'obs64.exe': 'close' },
+    }))
+
+    await act(async () => {
+      container.querySelector('button[aria-label="Edit Gaming Boost"]').click()
+    })
+    const reset = Array.from(container.querySelectorAll('[role="dialog"] button')).find(b => /Reset to default/.test(b.textContent))
+    expect(reset).toBeTruthy()
+    await act(async () => {
+      reset.click()
+    })
+    await flush()
+    expect(api.resetBoosterProfile).toHaveBeenCalledWith('gaming')
+  })
+
+  test('shows an Admin mode pill only when the backend is not elevated', async () => {
+    await act(async () => {
+      root.render(<BoosterPage connected={true} />)
+    })
+    await flush()
+    expect(container.textContent).toContain('Admin mode off')
+
+    api.getBoosterStatus.mockResolvedValue({
+      active: false, active_profile_id: 'gaming', elevated: true,
+      summary: { closed_count: 0, suspended_count: 0, eco_count: 0, total_managed: 0, ram_freed_mb: 0 },
+      settings: { auto_boost_enabled: true }, memory: { percent: 50, used_gb: 8, total_gb: 16, available_gb: 8 },
+    })
+    await act(async () => {
+      const refresh = Array.from(container.querySelectorAll('button')).find(b => /Refresh apps/.test(b.textContent))
+      refresh.click()
+    })
+    await flush()
+    expect(container.textContent).not.toContain('Admin mode off')
+  })
+
+  test('boost summary explains power plan, protected apps and memory clean results', async () => {
+    api.getBoosterStatus.mockResolvedValue({
+      active: true, active_profile_id: 'gaming', elevated: true,
+      session: {
+        profile_id: 'gaming', profile_name: 'Gaming Boost', applied_rules: {}, apps: [],
+        last_apply: { profile_name: 'Gaming Boost', rule_count: 3, skipped_count: 0, changed: [], not_running: [] },
+      },
+      last_boost_summary: {
+        protected: [{ key: 'explorer.exe', display_name: 'explorer.exe', action: 'close' }],
+        power_plan: { changed: true, name: 'High performance' },
+        memory_clean: { message: 'Freed about 1.2 GB (cleared standby list).' },
+      },
+      summary: { closed_count: 0, suspended_count: 0, eco_count: 0, total_managed: 0, ram_freed_mb: 0 },
+      settings: { auto_boost_enabled: true }, memory: { percent: 50, used_gb: 8, total_gb: 16, available_gb: 8 },
+    })
+    await act(async () => {
+      root.render(<BoosterPage connected={true} />)
+    })
+    await flush()
+    expect(container.textContent).toContain('Skipped on purpose (protected): explorer.exe')
+    expect(container.textContent).toContain('switched to High performance')
+    expect(container.textContent).toContain('Freed about 1.2 GB')
+  })
+
+  const activeStatus = (extra = {}) => ({
+    active: true, active_profile_id: 'gaming', elevated: true,
+    summary: { closed_count: 0, suspended_count: 0, eco_count: 0, total_managed: 0, ram_freed_mb: 0 },
+    settings: { auto_boost_enabled: true }, memory: { percent: 50, used_gb: 8, total_gb: 16, available_gb: 8 },
+    ...extra,
+  })
+
+  test('an app kept for this boost does not come back as a pending rule after the refresh', async () => {
+    await act(async () => {
+      root.render(<BoosterPage connected={true} />)
+    })
+    await flush()
+    const keep = container.querySelector('[role="group"][aria-label="Action for Google Chrome"] button')
+    expect(keep.textContent).toMatch(/Keep/)
+    await act(async () => {
+      keep.click()
+    })
+    api.getBoosterStatus.mockResolvedValue(activeStatus({
+      session: {
+        profile_id: 'gaming', profile_name: 'Gaming Boost', apps: [], applied_rules: { 'discord.exe': 'eco' },
+        last_apply: { profile_name: 'Gaming Boost', rule_count: 1, changed: [], not_running: [] },
+      },
+    }))
+    api.triggerBoost.mockResolvedValue({ success: true, message: 'ok', changed: [{}], not_running: [] })
+    await act(async () => {
+      findButton(/Boost PC Now/i).click()
+    })
+    await flush()
+    expect(api.triggerBoost).toHaveBeenCalledWith('gaming', { 'discord.exe': 'eco' })
+    expect(findButton(/^Apply changes/)).toBeFalsy()
+  })
+
+  test('a rule that matched nothing at boost time becomes pending once its app is running', async () => {
+    api.getBoosterStatus.mockResolvedValue(activeStatus({
+      session: {
+        profile_id: 'gaming', profile_name: 'Gaming Boost', apps: [],
+        applied_rules: { 'chrome.exe': 'close', 'discord.exe': 'eco' },
+        last_apply: {
+          profile_name: 'Gaming Boost', rule_count: 2, changed: [{ key: 'discord.exe', display_name: 'Discord', action: 'eco' }],
+          not_running: [{ key: 'chrome.exe', display_name: 'Google Chrome', action: 'close' }],
+        },
+      },
+    }))
+    await act(async () => {
+      root.render(<BoosterPage connected={true} />)
+    })
+    await flush()
+    // chrome.exe is in the running-apps list now, so the copy "press Apply changes" is true.
+    expect(findButton(/^Apply changes \(1\)$/)).toBeTruthy()
   })
 })
