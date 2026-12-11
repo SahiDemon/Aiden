@@ -6,6 +6,7 @@ export const DEFAULT_DESKTOP_SETTINGS = {
   minimize_to_tray_on_close: true,
   show_splash_screen: true,
   show_voice_overlay: true,
+  show_startup_animation: true,
   launch_at_startup: false,
   always_on_top: false,
   compact_sidebar: false,
