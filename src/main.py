@@ -598,9 +598,21 @@ async def initialize_services():
             )
 
             if not cf_token:
+                env_has_token = False
+                try:
+                    from src.utils.config import _resolve_env_file
+
+                    with open(_resolve_env_file(), encoding="utf-8-sig", errors="replace") as env_handle:
+                        env_has_token = any(
+                            line.startswith("CLOUDFLARE_TUNNEL_TOKEN=") and line.split("=", 1)[1].strip()
+                            for line in env_handle
+                        )
+                except OSError:
+                    pass
                 logger.warning(
                     "Cloudflare Tunnel was not started: CLOUDFLARE_TUNNEL_TOKEN is missing. "
-                    "Add a current tunnel token to .env and restart Aiden."
+                    "Add a current tunnel token to .env and restart Aiden. (.env has a token: %s)",
+                    "yes - a saved dashboard setting is overriding it" if env_has_token else "no",
                 )
             elif cloudflared_path is None:
                 logger.warning(

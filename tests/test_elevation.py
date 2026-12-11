@@ -92,3 +92,16 @@ def test_launch_app_without_shell_token_does_not_fall_back_to_an_elevated_popen(
     monkeypatch.setattr(gb.subprocess, "Popen", lambda *a, **k: pytest.fail("would run elevated"))
     monkeypatch.setattr(gb, "open_in_explorer", lambda t: pytest.fail("no prompt allowed"))
     assert Win32ProcessOps.launch_app(exe, None, allow_elevation_prompt=False) == (False, "error")
+
+
+def test_open_url_unelevated_uses_rundll32_with_the_shell_token_not_explorer(monkeypatch):
+    calls = []
+    monkeypatch.setattr(elevation.sys, "platform", "win32")
+    monkeypatch.setattr(
+        elevation, "launch_with_shell_token", lambda cmd, cwd=None, hide=False: calls.append(list(cmd)) or (True, 0)
+    )
+    monkeypatch.setattr(
+        elevation.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("explorer must not be used"))
+    )
+    assert elevation.open_url_unelevated("https://accounts.spotify.com/authorize?a=1&b=2") is True
+    assert calls == [["rundll32.exe", "url.dll,FileProtocolHandler", "https://accounts.spotify.com/authorize?a=1&b=2"]]

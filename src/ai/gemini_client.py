@@ -33,13 +33,15 @@ class GeminiClient:
         if self.settings.gemini.api_key:
             self.api_keys.append(self.settings.gemini.api_key)
         
-        # Add numbered API keys (for rotation)
-        if self.settings.gemini.api_key_1:
-            self.api_keys.append(self.settings.gemini.api_key_1)
-        if self.settings.gemini.api_key_2:
-            self.api_keys.append(self.settings.gemini.api_key_2)
-        if self.settings.gemini.api_key_3:
-            self.api_keys.append(self.settings.gemini.api_key_3)
+        # Add numbered API keys (for rotation) only when multiple keys are enabled
+        if self.settings.gemini.multi_key:
+            for extra in (
+                self.settings.gemini.api_key_1,
+                self.settings.gemini.api_key_2,
+                self.settings.gemini.api_key_3,
+            ):
+                if extra:
+                    self.api_keys.append(extra)
         
         # The same key is often listed twice (GEMINI_API_KEY and GEMINI_API_KEY_1): rotate through distinct keys only.
         self.api_keys = list(dict.fromkeys(k for k in self.api_keys if k))
