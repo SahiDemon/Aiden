@@ -51,13 +51,16 @@ body {
   width: 340px;
   height: 220px;
   border-radius: 50%;
+  /* closest-side puts the 0% stop exactly on the halo's edge, so nothing is left to show a rectangle.
+     No blur filter: the eased stops give the same soft falloff without an extra filter layer. */
   background: radial-gradient(
-    ellipse at center,
-    rgba(var(--app-bg-rgb), 0.62) 0%,
-    rgba(var(--accent-rgb), 0.14) 38%,
-    rgba(var(--accent-rgb), 0) 72%
+    closest-side,
+    rgba(var(--app-bg-rgb), 0.5) 0%,
+    rgba(var(--app-bg-rgb), 0.38) 22%,
+    rgba(var(--accent-rgb), 0.16) 48%,
+    rgba(var(--accent-rgb), 0.06) 72%,
+    rgba(var(--accent-rgb), 0) 100%
   );
-  filter: blur(16px);
   pointer-events: none;
   transition: transform 600ms cubic-bezier(0.16, 1, 0.3, 1), opacity 500ms ease;
   opacity: 0.9;

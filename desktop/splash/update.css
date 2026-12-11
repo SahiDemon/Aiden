@@ -38,8 +38,7 @@ body {
   width: 460px;
   height: 300px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(var(--accent-rgb), 0.16), rgba(var(--accent-rgb), 0) 70%);
-  filter: blur(18px);
+  background: radial-gradient(closest-side, rgba(var(--accent-rgb), 0.16), rgba(var(--accent-rgb), 0.07) 55%, rgba(var(--accent-rgb), 0) 100%);
   pointer-events: none;
   animation: halo-breathe 3.2s ease-in-out infinite;
 }
