@@ -29,6 +29,7 @@ from src.speech.audio_cues import ACTIVATION_TONE_HZ
 from src.speech.expression import build_styled_text, prepare_for_gemini_tts, sanitize_for_tts, strip_expression
 from src.speech.voices import edge_rate_string
 from src.speech import gemini_tts
+from src.speech.tts_disk_cache import TtsDiskCache
 
 logger = get_logger(__name__)
 
@@ -417,15 +418,20 @@ class TTSEngine:
     def _gemini_style_and_body(self, text: str, tone: Optional[str]) -> tuple:
         return build_styled_text(text, tone, getattr(self, "gemini_style", "") or "")
 
-    async def _speak_gemini(self, text: str, source: str, tone: Optional[str], generation: int):
-        requested_at = time.perf_counter()
+    def _gemini_identity(self, text: str, tone: Optional[str]) -> tuple:
+        """(clean text, text sent to Gemini, style, cache style) for one line; speaking and warming share it."""
         style, body = self._gemini_style_and_body(text, tone)
         clean = strip_expression(body)
-        logger.info("TTS: Speaking (gemini): '%s...'", clean[:50])
         tts_body = prepare_for_gemini_tts(body)
         effective_style = style if getattr(self, "gemini_style_enabled", True) else None
         # Prefix cache style so old cached clips generated with inline [style] brackets never replay.
         key_style = f"speechMetadata:{effective_style}" if effective_style else ""
+        return clean, tts_body, effective_style, key_style
+
+    async def _speak_gemini(self, text: str, source: str, tone: Optional[str], generation: int):
+        requested_at = time.perf_counter()
+        clean, tts_body, effective_style, key_style = self._gemini_identity(text, tone)
+        logger.info("TTS: Speaking (gemini): '%s...'", clean[:50])
         try:
             cached = await self._get_cached_audio(tts_body, key_style)
             if generation != getattr(self, "_speech_generation", 0):
@@ -659,10 +665,21 @@ class TTSEngine:
             logger.info("[TIMING] Gemini TTS first audio: %.0f ms", stream.first_audio_ms)
 
     async def _get_cached_audio(self, text: str, style: str = "") -> Optional[bytes]:
-        """Get cached audio with proper error handling"""
+        """Get cached audio with proper error handling: local disk first, then Redis."""
+        key = self._cache_key(text, style)
+        try:
+            local = await asyncio.to_thread(self._disk_cache().get, key)
+        except Exception:
+            local = None
+        if local:
+            audio, words = local
+            if words:
+                self._remember_timings(audio, words)
+            logger.debug("TTS: disk cache hit")
+            return audio
         try:
             redis = await get_redis_client()
-            audio = await redis.get_tts_audio(self._cache_key(text, style))
+            audio = await redis.get_tts_audio(key)
             if audio:
                 key = "tts:words:" + hashlib.sha256(audio).hexdigest()
                 raw = await redis.get(key)
@@ -683,17 +700,23 @@ class TTSEngine:
                 elif self.provider == "edge" and audio[:4] != b"RIFF":
                     # Old audio has no boundaries. Regenerate once to populate them.
                     return None
+                # Keep a local copy so the next play does not need the network.
+                with suppress(Exception):
+                    await asyncio.to_thread(self._disk_cache().put, key, audio, self._timings_for(audio))
             return audio
         except Exception as e:
             logger.debug(f"Cache read failed (non-critical): {e}")
             return None
     
     async def _cache_audio(self, text: str, audio_data: bytes, style: str = ""):
-        """Cache audio in background with error handling"""
+        """Cache audio in background with error handling: always on disk, then Redis if it answers."""
+        key = self._cache_key(text, style)
+        words = self._timings_for(audio_data)
+        with suppress(Exception):
+            await asyncio.to_thread(self._disk_cache().put, key, audio_data, words)
         try:
             redis = await get_redis_client()
-            await redis.cache_tts_audio(self._cache_key(text, style), audio_data)
-            words = self._timings_for(audio_data)
+            await redis.cache_tts_audio(key, audio_data)
             if words:
                 await redis.set("tts:words:" + hashlib.sha256(audio_data).hexdigest(),
                                 json.dumps(words), ttl=self.settings.cache.ttl_tts_audio)
@@ -701,6 +724,44 @@ class TTSEngine:
         except Exception as e:
             logger.debug(f"Cache write failed (non-critical): {e}")
     
+    def _disk_cache(self) -> TtsDiskCache:
+        if getattr(self, "_tts_disk_cache", None) is None:
+            self._tts_disk_cache = TtsDiskCache()
+        return self._tts_disk_cache
+
+    async def prewarm(self, lines: list, mood: str = "greeting", limit: int = 3) -> int:
+        """Generate and cache lines that will be spoken later, so they play instantly.
+
+        Only Gemini voices are warmed (their clips are the slow ones), at most ``limit`` new clips per call so the
+        API quota is spent gently. Returns how many clips were created; stops at the first failure.
+        """
+        if getattr(self, "provider", "") != "gemini":
+            return 0
+        from src.speech.expression import expressionize
+
+        made = 0
+        for line in lines:
+            if made >= limit:
+                break
+            try:
+                clean, tts_body, effective_style, key_style = self._gemini_identity(
+                    expressionize(line, mood), None)
+                if not clean or await self._get_cached_audio(tts_body, key_style):
+                    continue
+                client = self._get_gemini_client()
+                pcm = (await client.generate_pcm(tts_body, style=effective_style)
+                       if effective_style else await client.generate_pcm(tts_body))
+                wav = gemini_tts.pcm_to_wav(pcm)
+                self._remember_timings(wav, gemini_tts.estimate_word_timings(
+                    clean, gemini_tts.pcm_duration_seconds(len(pcm))))
+                await self._cache_audio(tts_body, wav, key_style)
+                made += 1
+                logger.info("TTS: warmed cache for %r", clean[:40])
+            except Exception as exc:
+                logger.debug("TTS prewarm stopped (non-critical): %s", exc)
+                break
+        return made
+
     def _cache_key(self, text: str, style: str = "") -> str:
         if self.provider == "gemini":
             # Style and tagged text change the rendered audio, so both are keyed.

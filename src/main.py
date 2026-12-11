@@ -822,6 +822,18 @@ async def initialize_services():
         # 6. Greet user (broadcasts startup_greeting speaking/done for splash sync)
         await assistant.greet_user()
         await set_startup_stage("ready", "Ready", 100, ready=True)
+
+        # Generate the other startup greetings in the background (a few per launch), so each one is already
+        # cached the next time it is picked and the welcome voice starts at once.
+        async def _warm_greetings():
+            try:
+                from src.speech.expression import greeting_lines
+                await asyncio.sleep(25)  # let the greeting and the first commands have the CPU and the API
+                await assistant.tts.prewarm(greeting_lines(), mood="greeting", limit=3)
+            except Exception as exc:
+                logger.debug(f"Greeting warm-up skipped: {exc}")
+
+        asyncio.create_task(_warm_greetings())
         
         logger.info("=" * 70)
         logger.info("AIDEN IS READY!")
