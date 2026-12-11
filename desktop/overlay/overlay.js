@@ -39,6 +39,7 @@
   let startupWatchdog = null
   let greetingSpeaking = false // the startup greeting (music + voice) is playing
   let greetingHold = false // the entrance finished first, so the speaking glow carries on until the greeting ends
+  let entrancePending = false // the entrance has been asked for and has not finished: nothing may cut it short
   const EXIT_SAFETY_MS = 450 // extra wait if glow.js never reports the exit as finished
   const STARTUP_SHOW_RETRIES = 10 // x500 ms: the overlay window may still be creating itself
 
@@ -161,6 +162,9 @@
       void raiseOverlay()
       return
     }
+    // The greeting's own speech arrives while the entrance is still starting up. The entrance owns the
+    // screen until it ends, then hands over to the speaking glow (see endEntrance / finishStartup).
+    if (entrancePending) return
     cancelStartupPending()
     const previous = phase
     void raiseOverlay()
@@ -203,13 +207,25 @@
     }
     if (phase !== 'startup') return
     phase = 'hidden'
-    if (greetingSpeaking) {
+    entrancePending = false
+    if (greetingSpeaking || overlayState !== 'idle') {
       // The entrance is shorter than the music and the greeting: hand over to the speaking glow.
-      greetingHold = true
-      changeStage('replying')
+      if (overlayState === 'idle') {
+        greetingHold = true
+        changeStage('replying')
+      } else {
+        changeStage(overlayState)
+      }
       return
     }
     void invoke('desktop_overlay_hide')
+  }
+
+  // The entrance did not play (disabled, no window, or a voice session got there first): let any voice
+  // state that was waiting for it show now.
+  function endEntrance() {
+    entrancePending = false
+    if (overlayState !== 'idle' && phase === 'hidden') activate()
   }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -217,7 +233,7 @@
   // Startup entrance: once per Aiden launch, at the first successful backend websocket
   // connect. Reconnects (and backend restarts) never replay it.
   async function playStartup() {
-    if (!glow || phase !== 'hidden') return // a voice session is already on screen
+    if (!glow || phase !== 'hidden') { endEntrance(); return } // a voice session is already on screen
     const token = (startupToken += 1)
     const stale = () => token !== startupToken || phase !== 'hidden'
 
@@ -227,25 +243,29 @@
     } catch {
       // keep defaults (animation on)
     }
-    if (settings && (settings.show_startup_animation === false || settings.show_voice_overlay === false)) return
+    if (settings && (settings.show_startup_animation === false || settings.show_voice_overlay === false)) {
+      endEntrance()
+      return
+    }
 
     // The startup entrance plays while Aiden is starting, so it does not wait for the splash screen.
     // (false still means the overlay is switched off or its window is missing; retry briefly.)
     // null means "not running inside Tauri" (browser preview), which is fine.
     let shown = false
     for (let i = 0; i < STARTUP_SHOW_RETRIES && !shown; i += 1) {
-      if (stale()) return
+      if (stale()) { endEntrance(); return }
       let result = null
       try {
         result = await invoke('desktop_overlay_show', { startup: true })
       } catch {
+        endEntrance()
         return
       }
       if (result === false) await sleep(500)
       else shown = true
     }
-    if (!shown) return
-    if (stale()) return // a voice session took over while the window was being raised
+    if (!shown) { endEntrance(); return }
+    if (stale()) { endEntrance(); return } // something else took the screen while the window was being raised
 
     phase = 'startup'
     summon = false
@@ -267,6 +287,7 @@
       greetingSpeaking = true
       if (!startupStarted) {
         startupStarted = true
+        entrancePending = true
         void playStartup()
       }
     } else if (state === 'done') {
