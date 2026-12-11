@@ -487,7 +487,15 @@ async def initialize_services():
     main_loop = asyncio.get_running_loop()
     logger.info(f"Main event loop set: {main_loop}")
     reset_startup_state(desktop_host=_DESKTOP_HOST)
-    
+
+    # If an earlier run left Aiden's own entry muted in the Windows volume mixer, undo that before it speaks.
+    try:
+        from src.media.audio_session_ducker import get_audio_session_ducker
+
+        get_audio_session_ducker().unmute_aiden_sessions()
+    except Exception as exc:
+        logger.debug(f"Could not check Aiden's own audio mute: {exc}")
+
     try:
         logger.info("=" * 70)
         logger.info("AIDEN AI ASSISTANT - STARTING UP")
