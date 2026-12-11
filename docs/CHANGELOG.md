@@ -3,17 +3,24 @@
 ## 2.2.2 — 2026-12-11
 
 **Startup**
-- The startup entrance now plays together with the startup music and the spoken greeting. The launch splash fades out as the greeting begins, the entrance hands over to the speaking glow, and the main window opens when the greeting ends.
+- The startup entrance now plays together with the startup music and the spoken greeting. The launch splash fades out as the greeting begins, the entrance hands over to the speaking glow, and the main window opens when the greeting ends. The entrance can no longer be replaced by the talking animation when the greeting's speech arrives first.
+- The splash and update-window glow no longer show a hard rectangular edge over busy wallpapers, and the Phoenix splash moves exactly like Blue (the spinning ember oval is gone).
 
 **Themes**
-- Two themes, Blue (default) and Phoenix (warm fire), now colour the overlay glow and entrance, splash, update window, setup app and dashboard together, and the logo mark follows the theme. Warm studio and Midnight blue are gone; people on Warm studio move to Phoenix, everyone else to Blue. The tray and app icons stay blue.
+- Two themes, Blue (default) and Phoenix (warm fire), colour the overlay, splash, update window, setup app and dashboard together, and the logo mark follows the theme. Both are now darker, and a new Surface setting adds AMOLED black (pure black surfaces; only the accent colour changes) that works with either theme. Warm studio and Midnight blue are gone; people on Warm studio move to Phoenix, everyone else to Blue. The tray and app icons stay blue.
 
 **Voice**
 - "Open <name>" now opens the installed app first and only uses a website for well-known web services, so "open Jellyfin" opens Jellyfin and "open YouTube and Jellyfin" does both. Unknown names ask instead of opening a download page.
 - Aiden no longer mutes its own audio while listening, and clears a mute left behind by an earlier run.
 
+**Caching**
+- Spoken audio is cached on disk in front of Redis, so the welcome voice and repeated lines play at once, and Aiden generates the other greetings in the background a few per launch. Repeated lines now get a stable cache key.
+- The installed-apps list is now really stored in Redis (it was silently never saved).
+- Redis dropping or being unreachable no longer stalls Aiden or stops it starting: it switches to a local cache straight away and returns to Redis when it answers again.
+
 **Dashboard**
 - The Live page orb no longer shows box edges or heavy halo clutter.
+- The Game Booster page is shorter: the list of apps that were not running is gone, and the summary card only appears when something needs attention.
 
 ## 2.2.1 — 2026-12-11
 
