@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.2 — 2026-12-11
+
+**Startup animation**
+- The cinematic startup entrance now plays as soon as Aiden connects, instead of waiting for the launch splash screen to finish. Before, a slow start could make it give up without ever showing.
+
 ## 2.2.1 — 2026-12-11
 
 **Faster downloads**

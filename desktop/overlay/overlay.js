@@ -38,7 +38,7 @@
   let startupToken = 0
   let startupWatchdog = null
   const EXIT_SAFETY_MS = 450 // extra wait if glow.js never reports the exit as finished
-  const STARTUP_SHOW_RETRIES = 40 // x500 ms: waits out the launch splash screen
+  const STARTUP_SHOW_RETRIES = 10 // x500 ms: the overlay window may still be creating itself
 
   let overlayState = 'idle' // idle | listening | thinking | replying
   let sessionActive = false
@@ -218,14 +218,15 @@
     }
     if (settings && (settings.show_startup_animation === false || settings.show_voice_overlay === false)) return
 
-    // desktop_overlay_show returns false while the launch splash is still up: wait it out.
+    // The startup entrance plays while Aiden is starting, so it does not wait for the splash screen.
+    // (false still means the overlay is switched off or its window is missing; retry briefly.)
     // null means "not running inside Tauri" (browser preview), which is fine.
     let shown = false
     for (let i = 0; i < STARTUP_SHOW_RETRIES && !shown; i += 1) {
       if (stale()) return
       let result = null
       try {
-        result = await invoke('desktop_overlay_show')
+        result = await invoke('desktop_overlay_show', { startup: true })
       } catch {
         return
       }

@@ -72,10 +72,11 @@ fn sync_overlay_bounds(overlay: &tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-fn desktop_overlay_show(app: AppHandle) -> bool {
+fn desktop_overlay_show(app: AppHandle, startup: Option<bool>) -> bool {
     let state = app.state::<AppState>();
-    // Don't overlap the startup splash screen while Aiden is greeting on launch.
-    if !state.splash_finished.load(Ordering::SeqCst) {
+    // Voice sessions don't overlap the startup splash while Aiden is greeting on launch.
+    // The startup entrance is the exception: it is meant to play while Aiden is starting.
+    if !startup.unwrap_or(false) && !state.splash_finished.load(Ordering::SeqCst) {
         return false;
     }
     let enabled = state
