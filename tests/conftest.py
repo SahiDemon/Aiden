@@ -25,3 +25,11 @@ def _keep_audit_log_out_of_real_logs(monkeypatch):
     quiet.propagate = False
     quiet.addHandler(logging.NullHandler())
     monkeypatch.setattr(audit, "_logger", quiet)
+
+
+@pytest.fixture(autouse=True)
+def _keep_tts_disk_cache_out_of_the_repo(monkeypatch, tmp_path):
+    """A source run keeps user data in the repo, so tests must not fill cache/tts there."""
+    import src.speech.tts_disk_cache as tts_disk_cache
+
+    monkeypatch.setattr(tts_disk_cache, "data_path", lambda *parts: tmp_path.joinpath(*parts))
