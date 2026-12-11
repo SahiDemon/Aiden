@@ -53,6 +53,7 @@ from src.core.assistant_helpers import (
     SPEAK_THEN_ACT_SYSTEM_ACTIONS,
     SPEAK_THEN_ACT_TYPES,
     command_is_result_dependent,
+    plan_needs_result_after_ack,
     command_must_finish_speech_first,
     plan_can_speak_first,
     mood_for_reply,
@@ -1546,11 +1547,15 @@ class AidenAssistant:
                     )
 
                 if spoke_first:
-                    if had_failure:
-                        # Queue the failure behind the reply already being spoken.
+                    if had_failure or plan_needs_result_after_ack(commands):
+                        # Queue the real outcome (failure reason, or e.g. what a boost actually did)
+                        # behind the short acknowledgement already being spoken.
                         await speech_task
                         await self._broadcast_assistant_message(response_text, source, None)
-                        await self._speak_async(expressionize(response_text, "failure"), source=source)
+                        await self._speak_async(
+                            expressionize(response_text, "failure" if had_failure else mood_for_reply(intent, response_text)),
+                            source=source,
+                        )
                     # On success nothing more is spoken or broadcast; response_text
                     # stays the verified outcome for history and the return value.
                 elif len(execution_results) == 1 and execution_results[0].get("success"):

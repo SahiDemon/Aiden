@@ -68,6 +68,65 @@ _SUPER_SLEEP_RE = re.compile(r"^(?:please\s+)?(?:super\s*sleep|freeze|suspend)\s
 _WAKE_APP_RE = re.compile(r"^(?:please\s+)?(?:wake\s+up|unsuspend|unfreeze)\s+(.+)$")
 
 
+# Polite filler we strip before matching ("hey aiden, can you please boost my pc for me").
+_FILLER_PREFIX_RE = re.compile(
+    r"^(?:(?:hey|hi|ok|okay|yo)\s+)?(?:aiden\s+)?"
+    r"(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:go\s+ahead\s+and\s+)?"
+    r"(?:i\s+(?:want|need)\s+you\s+to\s+)?(?:let'?s\s+)?"
+)
+_FILLER_SUFFIX_RE = re.compile(r"(?:\s+(?:please|for\s+me|for\s+gam(?:e|ing)|now|real\s+quick|quickly|thanks|thank\s+you))+$")
+
+_PC_NOUN = r"(?:(?:my|the|this)\s+)?(?:pc|computer|system|machine|laptop|rig|windows)"
+_BOOST_RES = (
+    re.compile(rf"^(?:boost|optimi[sz]e|speed\s+up|supercharge|turbo\s*charge|tune\s+up)\s+{_PC_NOUN}(?:\s+(?:performance|speed))?$"),
+    re.compile(r"^(?:boost|optimi[sz]e|speed\s+up)\s+(?:my\s+)?(?:pc|computer|system)\s+performance$"),
+    re.compile(r"^(?:game\s+boost(?:er)?|boost\s+(?:for\s+)?gam(?:e|ing)|gaming\s+boost)$"),
+    # Direction is mandatory: bare "turn game mode" is ambiguous and must go to the planner.
+    re.compile(r"^(?:turn|switch|put)\s+on\s+(?:the\s+)?(?:game|gaming)\s+mode$"),
+    re.compile(r"^(?:turn|switch|put)\s+(?:the\s+)?(?:game|gaming)\s+mode\s+on$"),
+    re.compile(r"^(?:enable|start|activate|launch|run)\s+(?:the\s+)?(?:game|gaming)\s+(?:mode|boost(?:er)?)$"),
+    re.compile(r"^(?:game|gaming)\s+mode(?:\s+on)?$"),
+    re.compile(r"^(?:get|make)\s+(?:my\s+)?(?:pc|computer|system)\s+ready(?:\s+for\s+gam(?:e|ing))?$"),
+)
+_RESTORE_RES = (
+    re.compile(r"^(?:restore|bring\s+back|reopen|re-open)\s+(?:my\s+)?(?:apps|applications|programs)$"),
+    re.compile(r"^(?:turn|switch|put)\s+off\s+(?:the\s+)?(?:game|gaming)\s+mode$"),
+    re.compile(r"^(?:turn|switch|put)\s+(?:the\s+)?(?:game|gaming)\s+mode\s+off$"),
+    re.compile(r"^(?:disable|stop|deactivate|end|exit)\s+(?:the\s+)?(?:game|gaming)\s+(?:mode|boost(?:er)?)$"),
+    re.compile(r"^(?:game|gaming)\s+mode\s+off$"),
+    re.compile(r"^(?:un-?boost|stop\s+boosting|undo\s+(?:the\s+)?boost)(?:\s+{noun})?$".replace("{noun}", _PC_NOUN)),
+)
+_CLEAN_RES = (
+    re.compile(r"^(?:clean|clear|free\s+up|free|flush|empty|reduce|trim)\s+(?:up\s+)?(?:my\s+|the\s+|some\s+)?(?:memory|ram|cache|standby\s+(?:memory|list))$"),
+    re.compile(r"^(?:clean|clear|free\s+up|free|flush|reduce|trim)\s+(?:up\s+)?(?:my\s+|the\s+)?(?:pc|computer|system)(?:'s)?\s+(?:memory|ram)$"),
+    re.compile(r"^(?:clean|clear)\s+(?:out\s+)?(?:my\s+|the\s+)?(?:memory|ram)\s+(?:cache|usage)$"),
+    re.compile(r"^(?:memory|ram)\s+(?:clean(?:er|up)?|cleanup|clear|trim)$"),
+)
+
+
+def _match_booster_intent(cleaned: str) -> Optional[str]:
+    """Return 'boost' | 'restore' | 'clean_memory' for unmistakable Game Booster phrasings."""
+    # Speech-to-text and keyboards produce curly apostrophes; normalise before matching.
+    text = cleaned.replace("\u2019", "'").replace("\u2018", "'").strip()
+    text = _FILLER_PREFIX_RE.sub("", text, count=1).strip()
+    text = _FILLER_SUFFIX_RE.sub("", text).strip()
+    if not text:
+        return None
+    if text in {"unboost", "restore apps", "restore my apps"}:
+        return "restore"
+    # Restore is checked first: "turn off game mode" must never match a boost pattern.
+    for pattern in _RESTORE_RES:
+        if pattern.match(text):
+            return "restore"
+    for pattern in _BOOST_RES:
+        if pattern.match(text):
+            return "boost"
+    for pattern in _CLEAN_RES:
+        if pattern.match(text):
+            return "clean_memory"
+    return None
+
+
 def _plan(command: Dict[str, Any], response: str, intent: str = "command", tone: str = "concise helpful") -> Dict[str, Any]:
     return {
         "is_followup": False,
@@ -88,18 +147,26 @@ def match_fast_path(user_text: str, context: Optional[Dict[str, Any]] = None) ->
         return None
 
     raw = (user_text or "").strip()
-    if not raw or "?" in raw or "," in raw or ";" in raw:
+    if not raw or "?" in raw or ";" in raw:
         return None
 
     cleaned = re.sub(r"[.!]+$", "", raw).strip().lower()
+    # A comma only after a greeting ("hey aiden, boost my pc") is politeness; any other comma may chain commands.
+    cleaned = re.sub(r"^((?:hey|hi|ok|okay|yo)(?:\s+aiden)?|aiden|please),\s*", r"\1 ", cleaned)
+    if "," in cleaned:
+        return None
     cleaned = re.sub(r"\s+", " ", cleaned)
     if not cleaned:
         return None
 
     words = cleaned.split(" ")
-    if len(words) > 6:
+    if len(words) > 10:
         return None
-    if any(w in _COMPLEX_TOKENS for w in words):
+    # "for" is complex in general ("for 5 minutes") but part of "for me" / "ready for gaming" politeness.
+    complex_words = _COMPLEX_TOKENS - {"for"} if _match_booster_intent(cleaned) else _COMPLEX_TOKENS
+    if len(words) > 6 and not _match_booster_intent(cleaned):
+        return None
+    if any(w in complex_words for w in words):
         return None
     if "i mean" in cleaned:
         return None
@@ -116,22 +183,22 @@ def match_fast_path(user_text: str, context: Optional[Dict[str, Any]] = None) ->
             )
         return None
 
-    # 2. Game Booster
-    if cleaned in {
-        "boost my pc", "boost pc", "boost computer", "game boost",
-        "turn on game mode", "enable game mode", "start game booster", "game mode on",
-    }:
+    # 2. Game Booster (tolerant of politeness and synonyms, but only for unmistakable phrasings)
+    booster_intent = _match_booster_intent(cleaned)
+    if booster_intent == "boost":
         return _plan(
             {"type": "game_booster", "params": {"action": "boost"}},
-            "Boosting your PC.",
+            "Boosting now.",
         )
-    if cleaned in {
-        "restore my apps", "restore apps", "turn off game mode",
-        "disable game mode", "stop game booster", "game mode off", "unboost",
-    }:
+    if booster_intent == "restore":
         return _plan(
             {"type": "game_booster", "params": {"action": "restore"}},
             "Restoring your apps.",
+        )
+    if booster_intent == "clean_memory":
+        return _plan(
+            {"type": "game_booster", "params": {"action": "clean_memory"}},
+            "Cleaning memory now.",
         )
     m = _SUPER_SLEEP_RE.match(cleaned)
     if m:

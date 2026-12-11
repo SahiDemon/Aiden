@@ -51,3 +51,33 @@ def test_known_volume_alias_is_normalized_before_ai_command_validation():
     assert _validated_ai_commands([{
         "type": "media_control", "params": {"action": "audio.set_volume", "target": "spotify", "level": 60},
     }]) == [{"type": "media_control", "params": {"action": "set_volume", "target": "spotify", "level": 60}}]
+
+
+def test_game_booster_clean_memory_is_a_supported_action():
+    assert command_action_error({"type": "game_booster", "params": {"action": "clean_memory"}}) is None
+
+
+def test_planner_prompt_and_live_tool_describe_game_booster_actions():
+    import json
+    from pathlib import Path
+    from src.live.tools import build_tool_config
+
+    prompts = (Path(__file__).resolve().parents[1] / "config" / "prompts.yaml").read_text(encoding="utf-8")
+    for action in ("boost", "restore", "status", "clean_memory", "suspend_app", "resume_app"):
+        assert action in prompts
+    assert "free up ram" in prompts and "optimize / speed up my pc" in prompts
+    live = json.dumps(build_tool_config())
+    for action in ("clean_memory", "suspend_app", "resume_app", "boost", "restore", "status"):
+        assert action in live
+
+
+def test_game_booster_commands_survive_plan_validation():
+    from src.core.assistant import _validated_ai_commands
+
+    boost = {"type": "game_booster", "params": {"action": "boost"}}
+    clean = {"type": "game_booster", "params": {"action": "clean_memory"}}
+    sleep = {"type": "game_booster", "params": {"action": "suspend_app", "app": "chrome"}}
+    assert _validated_ai_commands([boost, clean, sleep]) == [boost, clean, sleep]
+    # An app action without an app is incomplete, and a missing action never passes.
+    assert _validated_ai_commands([{"type": "game_booster", "params": {"action": "suspend_app"}}]) == []
+    assert _validated_ai_commands([{"type": "game_booster", "params": {}}]) == []

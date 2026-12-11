@@ -343,6 +343,15 @@ def _validated_ai_commands(raw_commands: Any) -> List[Dict[str, Any]]:
         elif command_type in {"system_command", "system_control", "wake_word_control", "ups_control"}:
             if not isinstance(action, str) or not action.strip():
                 continue
+        elif command_type == "game_booster":
+            # Previously missing: every game_booster command (even the fast-path "boost my pc") fell through
+            # to the unknown-type branch below and was dropped as "incomplete".
+            if not isinstance(action, str) or not action.strip():
+                continue
+            if action.lower() in {"suspend_app", "resume_app", "close_app", "eco_app"} and not any(
+                isinstance(params.get(key), str) and params[key].strip() for key in ("app", "name")
+            ):
+                continue
         elif command_type == "scheduled_command":
             try:
                 duration_seconds = float(params.get("duration_seconds"))
@@ -536,6 +545,15 @@ RESULT_DEPENDENT_ACTIONS: Dict[str, frozenset] = {
     "system_control": frozenset({"system.battery_status", "system.cpu_usage", "system.gpu_status"}),
     "media_control": frozenset({"get_current_track", "identify", "what_song"}),
     "ups_control": frozenset({"get_status", "status"}),
+    "game_booster": frozenset({"status"}),
+}
+# ACK_THEN_RESULT: speak the short planned ack while the work runs, then ALSO speak the executor's real
+# message (what was closed, how much memory was freed, why something failed). The canned line alone
+# would claim success whatever happened.
+ACK_THEN_RESULT_ACTIONS: Dict[str, frozenset] = {
+    "game_booster": frozenset({
+        "boost", "restore", "clean_memory", "suspend_app", "resume_app", "close_app", "eco_app",
+    }),
 }
 SPEAK_THEN_ACT_SYSTEM_ACTIONS = frozenset({"shutdown", "restart", "sleep", "hibernate", "lock"})
 SPEAK_THEN_ACT_TYPES = frozenset({"self_termination", "restart_application", "scheduled_command"})
@@ -554,6 +572,18 @@ def command_is_result_dependent(command: Any) -> bool:
         # Jellyfin chooses the title/episode at run time ("Resuming Friends S3 E12").
         return True
     return action in RESULT_DEPENDENT_ACTIONS.get(str(command.get("type")), frozenset())
+
+
+def plan_needs_result_after_ack(commands: Any) -> bool:
+    """True when the real command result must be spoken after the planned short acknowledgement."""
+    for command in commands or []:
+        if not isinstance(command, dict):
+            continue
+        params = command.get("params") or {}
+        action = str(params.get("action") or "").lower() if isinstance(params, dict) else ""
+        if action in ACK_THEN_RESULT_ACTIONS.get(str(command.get("type")), frozenset()):
+            return True
+    return False
 
 
 def command_must_finish_speech_first(command: Any) -> bool:
