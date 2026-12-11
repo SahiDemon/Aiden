@@ -59,7 +59,7 @@ class SystemContextProvider:
                         logger.debug("Using cached installed apps from file")
                         try:
                             redis = await get_redis_client()
-                            await redis.set("system:installed_apps", json.dumps(cached_data), ex=self.CACHE_TTL)
+                            await redis.set("system:installed_apps", json.dumps(cached_data), ttl=self.CACHE_TTL)
                         except Exception:
                             pass
                         return cached_data
@@ -90,7 +90,7 @@ class SystemContextProvider:
         
         try:
             redis = await get_redis_client()
-            await redis.set("system:installed_apps", json.dumps(apps), ex=self.CACHE_TTL)
+            await redis.set("system:installed_apps", json.dumps(apps), ttl=self.CACHE_TTL)
         except Exception as e:
             logger.debug(f"Failed to cache apps in Redis: {e}")
         
