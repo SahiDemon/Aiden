@@ -167,9 +167,9 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
 
   // What the last boost really did, versus what the profile asked for (honest banner + Apply changes).
   const lastApply = session?.last_apply || null
-  const appliedRules = session?.applied_rules || {}
+  const appliedRules = useMemo(() => session?.applied_rules || {}, [session])
   const changedCount = lastApply?.changed?.length ?? 0
-  const notRunning = lastApply?.not_running || []
+  const notRunning = useMemo(() => lastApply?.not_running || [], [lastApply])
   const runningKeys = useMemo(() => new Set(apps.map(a => a.key)), [apps])
   const pendingRuleKeys = useMemo(() => {
     if (!isActive) return []

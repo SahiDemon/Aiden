@@ -8,6 +8,12 @@ from src.media.browser_media_controller import BrowserMediaController
 from src.media.media_router import MediaRouter
 
 
+@pytest.fixture(autouse=True)
+def _not_elevated(monkeypatch):
+    # CI runners are elevated, which routes browser opens through the unelevated shell path instead of webbrowser.
+    monkeypatch.setattr("src.utils.elevation.is_elevated", lambda: False)
+
+
 @pytest.mark.parametrize("provider,target", [("YouTube", "youtube"), ("YouTube Music", "youtube_music")])
 def test_recovers_mood_query_instead_of_query_free_resume(provider, target):
     commands = [{"type": "media_control", "params": {"action": "play", "target": target}}]
