@@ -148,5 +148,7 @@ export const desktopActions = {
   restartBackend: () => tauriInvoke('desktop_restart_backend'),
   openDataDir: () => tauriInvoke('desktop_open_data_dir'),
   openLogsDir: () => tauriInvoke('desktop_open_logs_dir'),
+  enableAdminMode: () => tauriInvoke('desktop_enable_admin_mode'),
+  disableAdminMode: () => tauriInvoke('desktop_disable_admin_mode'),
   quit: () => tauriInvoke('desktop_quit'),
 }

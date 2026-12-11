@@ -56,6 +56,20 @@ const ApplicationSettingsPanel = ({ onDesktopSettingsChange }) => {
   const [savingKey, setSavingKey] = useState('')
   const [restarting, setRestarting] = useState(false)
 
+  const toggleAdminMode = async (enable) => {
+    setSavingKey('admin_mode')
+    try {
+      if (enable) await desktopActions.enableAdminMode()
+      else await desktopActions.disableAdminMode()
+      toast.success(enable ? 'Admin mode enabled. Restart Aiden to run it elevated.' : 'Admin mode turned off.')
+      setDesktopInfo(await desktopActions.getInfo().catch(() => null))
+    } catch (error) {
+      toast.error(typeof error === 'string' ? error : error?.message || 'Could not change Admin mode')
+    } finally {
+      setSavingKey('')
+    }
+  }
+
   const loadAll = useCallback(async () => {
     setLoading(true)
     try {
@@ -226,20 +240,31 @@ const ApplicationSettingsPanel = ({ onDesktopSettingsChange }) => {
           label="Launch Aiden when Windows starts"
           hint={
             desktopInfo?.startup_task_installed
-              ? 'Managed by the elevated Windows Scheduled Task (AidenDesktop) with zero-UAC admin permissions.'
+              ? 'Starts Aiden elevated at sign-in through the Admin mode scheduled task (no Windows prompt).'
               : 'Automatically start Aiden in the background when you sign in to Windows.'
           }
-          checked={appSettings.launch_at_startup || Boolean(desktopInfo?.startup_task_installed)}
+          checked={appSettings.launch_at_startup}
           onCheckedChange={(v) => void toggleSetting('launch_at_startup', v)}
-          disabled={savingKey === 'launch_at_startup' || Boolean(desktopInfo?.startup_task_installed)}
+          disabled={savingKey === 'launch_at_startup'}
           badge={
             desktopInfo?.startup_task_installed ? (
               <Badge className="border-primary/25 bg-primary/10 text-primary text-[10px]">
-                Elevated Task Active
+                Admin mode
               </Badge>
             ) : null
           }
         />
+
+        {desktop && (
+          <AppToggleRow
+            id="app-admin-mode"
+            label="Admin mode"
+            hint="Runs Aiden as Administrator so Game Booster can clean system memory. Windows asks once when you turn it on or off; apps Aiden opens still run as you."
+            checked={Boolean(desktopInfo?.admin_mode_installed)}
+            onCheckedChange={(v) => void toggleAdminMode(v)}
+            disabled={savingKey === 'admin_mode'}
+          />
+        )}
       </div>
 
       <div className="space-y-4">

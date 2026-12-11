@@ -168,7 +168,7 @@ class SpotifyClient:
     async def _interactive_auth_flow(self) -> None:
         """Perform interactive OAuth flow, opening browser and hosting local callback."""
         from src.speech.tts import get_tts_engine
-        import webbrowser
+        from src.utils.elevation import open_url
         import urllib.parse
         import threading
         import http.server
@@ -219,7 +219,7 @@ class SpotifyClient:
             "scope": "user-read-playback-state user-modify-playback-state user-read-currently-playing",
         }
         auth_url = "https://accounts.spotify.com/authorize?" + urllib.parse.urlencode(params)
-        webbrowser.open(auth_url)
+        open_url(auth_url)
 
         # Pause wake word detector so Aiden doesn't trigger while user is authenticating
         wake_word_paused = False
