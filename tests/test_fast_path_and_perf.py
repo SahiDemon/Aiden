@@ -70,3 +70,65 @@ async def test_command_executor_does_not_block_on_slow_db_log(monkeypatch):
     assert res["success"] is True
     assert elapsed < 0.2  # returned immediately without waiting 500 ms for Neon DB write
     await asyncio.wait_for(log_called.wait(), timeout=1.5)
+
+
+@pytest.mark.parametrize("phrase", [
+    "boost my pc", "Boost my computer.", "please boost my PC", "can you boost my pc",
+    "hey aiden, boost my pc", "could you please boost my computer for me", "boost my system",
+    "optimize my pc", "optimise my computer", "speed up my pc", "speed up my computer please",
+    "game mode", "turn on game mode", "turn game mode on", "enable gaming mode", "activate game mode",
+    "get my pc ready for gaming", "I need you to boost my pc",
+])
+def test_fast_path_tolerates_boost_phrasings(phrase):
+    plan = match_fast_path(phrase)
+    assert plan is not None, phrase
+    assert plan["commands"] == [{"type": "game_booster", "params": {"action": "boost"}}]
+
+
+@pytest.mark.parametrize("phrase", [
+    "turn off game mode", "please turn off game mode", "restore my apps", "can you restore my apps",
+    "disable gaming mode", "undo the boost", "unboost",
+])
+def test_fast_path_tolerates_restore_phrasings(phrase):
+    plan = match_fast_path(phrase)
+    assert plan is not None, phrase
+    assert plan["commands"] == [{"type": "game_booster", "params": {"action": "restore"}}]
+
+
+@pytest.mark.parametrize("phrase", [
+    "clean my memory", "free up ram", "please free up my ram", "clear the cache", "clean up memory",
+    "can you free up some ram", "flush the standby memory",
+])
+def test_fast_path_matches_clean_memory(phrase):
+    plan = match_fast_path(phrase)
+    assert plan is not None, phrase
+    assert plan["commands"] == [{"type": "game_booster", "params": {"action": "clean_memory"}}]
+
+
+@pytest.mark.parametrize("phrase", [
+    "boost my pc and open chrome", "boost my pc in 5 minutes", "don't boost my pc", "should I boost my pc?",
+    "what does game mode do", "boost my volume", "boost my pc, then lock it", "clean my room",
+    "speed up the video", "free up my afternoon", "boost my pc for 10 minutes",
+])
+def test_fast_path_stays_conservative_for_boost_lookalikes(phrase):
+    assert match_fast_path(phrase) is None, phrase
+
+
+def test_fast_path_normalises_curly_apostrophes():
+    plan = match_fast_path("let\u2019s boost my pc")
+    assert plan is not None
+    assert plan["commands"] == [{"type": "game_booster", "params": {"action": "boost"}}]
+
+
+@pytest.mark.parametrize("phrase", ["turn game mode", "turn the game mode", "switch gaming mode", "put game mode"])
+def test_fast_path_leaves_direction_less_game_mode_to_the_planner(phrase):
+    assert match_fast_path(phrase) is None
+
+
+@pytest.mark.parametrize("phrase,action", [
+    ("turn game mode off", "restore"), ("switch off the gaming mode", "restore"),
+    ("turn game mode on", "boost"), ("switch on gaming mode", "boost"),
+])
+def test_fast_path_game_mode_direction(phrase, action):
+    plan = match_fast_path(phrase)
+    assert plan is not None and plan["commands"][0]["params"]["action"] == action

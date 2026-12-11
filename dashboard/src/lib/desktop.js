@@ -6,6 +6,7 @@ export const DEFAULT_DESKTOP_SETTINGS = {
   minimize_to_tray_on_close: true,
   show_splash_screen: true,
   show_voice_overlay: true,
+  show_startup_animation: true,
   launch_at_startup: false,
   always_on_top: false,
   compact_sidebar: false,
@@ -148,5 +149,7 @@ export const desktopActions = {
   restartBackend: () => tauriInvoke('desktop_restart_backend'),
   openDataDir: () => tauriInvoke('desktop_open_data_dir'),
   openLogsDir: () => tauriInvoke('desktop_open_logs_dir'),
+  enableAdminMode: () => tauriInvoke('desktop_enable_admin_mode'),
+  disableAdminMode: () => tauriInvoke('desktop_disable_admin_mode'),
   quit: () => tauriInvoke('desktop_quit'),
 }

@@ -1,4 +1,23 @@
-param([switch]$Debug)
+param(
+    [switch]$Debug,
+    # Opt-in: relaunch this script as Administrator (one UAC prompt) so the backend and guardian run elevated
+    # and the memory cleaner works. -Debug alone never prompts for UAC.
+    [switch]$Elevated
+)
+
+$isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($Elevated -and -not $isAdmin) {
+    Write-Host "Relaunching as Administrator (one UAC prompt)..." -ForegroundColor Yellow
+    $relaunch = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$($MyInvocation.MyCommand.Definition)`"")
+    if ($Debug) { $relaunch += "-Debug" }
+    try {
+        Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $relaunch -Verb RunAs
+    } catch {
+        Write-Host "Administrator permission was declined; Aiden was not started. Run without -Elevated for a normal start." -ForegroundColor Red
+        exit 1
+    }
+    exit 0
+}
 
 # Use script directory as working directory
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition

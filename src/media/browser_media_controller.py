@@ -41,6 +41,7 @@ try:
 except ImportError:  # pragma: no cover - optional runtime dependency
     COMTYPES_AVAILABLE = False
 
+from src.utils.elevation import open_url
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -422,7 +423,7 @@ class BrowserMediaController:
             path, param = ("search", "q") if target == "youtube_music" else ("results", "search_query")
             url = f"{base}/{path}?{urllib.parse.urlencode({param: query})}"
         try:
-            if not webbrowser.open(url, new=2):
+            if not open_url(url):
                 return False, {"type": "browser_media", "message": f"I couldn't open {provider} in your browser."}
         except Exception as exc:
             logger.warning("Could not open browser player: %s", exc)
@@ -703,7 +704,7 @@ class BrowserMediaController:
         if not url:
             return
         try:
-            webbrowser.open(url, new=2)
+            open_url(url)
             logger.info(f"Opened browser URL for {target}: {url}")
         except Exception as exc:
             logger.error(f"Failed to open browser URL {url}: {exc}")

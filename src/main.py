@@ -493,6 +493,9 @@ async def initialize_services():
         logger.info("AIDEN AI ASSISTANT - STARTING UP")
         logger.info("=" * 70)
         
+        from src.utils.elevation import is_elevated as _is_elevated
+        logger.info("Elevated: %s", "yes" if _is_elevated() else "no")
+
         # Use normal process priority to share CPU time fairly with games.
         _set_normal_priority()
         

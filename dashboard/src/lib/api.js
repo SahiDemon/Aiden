@@ -262,6 +262,15 @@ class ApiClient {
     return this.boosterPost('/booster/dismiss', { app_keys: appKeys }, 30000)
   }
 
+  // Frees cached memory (Mem Reduct style). May show ONE Windows Administrator prompt, so allow a long wait.
+  async cleanBoosterMemory() {
+    return this.boosterPost('/booster/clean-memory', {})
+  }
+
+  async resetBoosterProfile(profileId) {
+    return this.boosterPost(`/booster/profiles/${encodeURIComponent(profileId)}/reset`, {}, 30000)
+  }
+
   async getBoosterProfiles() {
     return this.request('/booster/profiles')
   }

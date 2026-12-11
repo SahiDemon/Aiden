@@ -174,3 +174,45 @@ async def test_web_text_source_is_never_spoken(captured_broadcasts):
     a = make_assistant(plan([OPEN]), events, ok)
     reply = await a._process_user_message("open notepad please", source="web_text")
     assert a.tts.spoken == [] and reply == "Okay! Opening it now."
+
+
+BOOST = {"type": "game_booster", "params": {"action": "boost"}}
+BOOSTER_STATUS = {"type": "game_booster", "params": {"action": "status"}}
+
+
+def test_booster_commands_wait_for_or_follow_up_with_the_real_result():
+    from src.core.assistant_helpers import plan_needs_result_after_ack
+    assert plan_needs_result_after_ack([BOOST])
+    assert plan_needs_result_after_ack([{"type": "game_booster", "params": {"action": "clean_memory"}}])
+    assert plan_needs_result_after_ack([{"type": "game_booster", "params": {"action": "restore"}}])
+    assert not plan_needs_result_after_ack([OPEN])
+    assert not plan_needs_result_after_ack([{"type": "game_booster", "params": {"action": "enable_auto_boost"}}])
+    assert command_is_result_dependent(BOOSTER_STATUS)  # status: speak only the result
+    assert not command_is_result_dependent(BOOST)
+
+
+@pytest.mark.asyncio
+async def test_boost_speaks_short_ack_then_the_real_result(captured_broadcasts):
+    events = []
+    real = "Gaming Boost active: closed Chrome, Slack, couldn't touch Teams. Cleaned about 1.2 GB of cached memory."
+    results = lambda cmds: [{"success": True, "command": "game_booster", "params": cmds[0]["params"],
+                             "response_data": {"type": "game_booster", "message": real}}]
+    a = make_assistant(plan([BOOST], response="Boosting now."), events, results)
+    reply = await a._process_user_message("please boost my pc", source="local")
+    assert len(a.tts.spoken) == 2
+    assert "Boosting now" in assistant_module.strip_expression(a.tts.spoken[0])
+    assert "closed Chrome, Slack" in assistant_module.strip_expression(a.tts.spoken[1])
+    assert kinds(events).index("speak_start") < kinds(events).index("exec_end")
+    assert reply == real
+
+
+@pytest.mark.asyncio
+async def test_booster_status_speaks_only_the_result(captured_broadcasts):
+    events = []
+    real = "Game Booster is idle. Auto-Boost is on."
+    results = lambda cmds: [{"success": True, "command": "game_booster", "params": cmds[0]["params"],
+                             "response_data": {"type": "game_booster", "message": real}}]
+    a = make_assistant(plan([BOOSTER_STATUS], response="Checking."), events, results)
+    reply = await a._process_user_message("is the booster on", source="local")
+    assert [assistant_module.strip_expression(t) for t in a.tts.spoken] == [real]
+    assert reply == real

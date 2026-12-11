@@ -81,6 +81,15 @@ def default_booster_config() -> Dict[str, Any]:
             "stop_services_enabled": False,
             "services_to_stop": ["WSearch", "SysMain", "Spooler", "DiagTrack"],
             "notify_on_auto_boost": True,
+            "memory_clean_on_boost": True,
+            "memory_clean_cooldown_seconds": 30,
+            "memory_clean_working_sets": True,
+            "memory_clean_file_cache": True,
+            "memory_clean_modified": True,
+            "memory_clean_purge_standby": True,
+            "memory_clean_combine": True,
+            "memory_clean_registry": True,
+            "auto_clean_threshold_percent": 0,
         },
         "profiles": {
             "gaming": {
@@ -202,7 +211,10 @@ class BoosterStore:
         if isinstance(raw.get("profiles"), dict):
             for pid, profile in raw["profiles"].items():
                 if isinstance(profile, dict):
-                    merged["profiles"][pid] = self._normalize_profile(pid, profile)
+                    normalized = self._normalize_profile(pid, profile)
+                    # Built-ins stay built-in (so "reset to default" works) even if the saved copy lost the flag.
+                    normalized["builtin"] = pid in defaults["profiles"] or normalized["builtin"]
+                    merged["profiles"][pid] = normalized
         if isinstance(raw.get("watched_games"), list):
             merged["watched_games"] = [
                 self._normalize_game(g) for g in raw["watched_games"] if isinstance(g, dict) and g.get("exe")
@@ -232,6 +244,8 @@ class BoosterStore:
                 "pending_restore": [
                     p for p in (raw.get("pending_restore") or []) if isinstance(p, dict) and p.get("key")
                 ],
+                "last_clean": raw.get("last_clean") if isinstance(raw.get("last_clean"), dict) else None,
+                "last_boost_summary": raw.get("last_boost_summary") if isinstance(raw.get("last_boost_summary"), dict) else None,
             }
         except Exception as exc:
             logger.warning("Failed to read boost session snapshot (%s)", exc)
@@ -243,6 +257,9 @@ class BoosterStore:
             "active_session": state.get("active_session"),
             "history": history,
             "pending_restore": list(state.get("pending_restore") or []),
+            # Survive a restart so the dashboard can still explain the last boost / clean.
+            "last_clean": state.get("last_clean"),
+            "last_boost_summary": state.get("last_boost_summary"),
         }
         _atomic_write_json(self.session_path, payload)
 
@@ -253,6 +270,8 @@ class BoosterStore:
         if isinstance(raw_rules, dict):
             for exe, action in raw_rules.items():
                 key = str(exe).strip().lower()
+                if key and "." not in key and ":" not in key:
+                    key += ".exe"
                 act = str(action).strip().lower()
                 if key and act in VALID_APP_ACTIONS:
                     rules[key] = act

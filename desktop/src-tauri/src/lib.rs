@@ -11,7 +11,7 @@ use serde::Serialize;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, RunEvent, WindowEvent};
 
 use settings::{
-    apply_windows_startup, is_elevated, is_scheduled_task_installed, load_settings, merge_settings,
+    apply_windows_startup, is_elevated, is_scheduled_task_installed, is_task_installed, register_admin_mode, run_task, should_hand_off_to_admin_task, task_command, unregister_admin_mode, TASK_OPEN, load_settings, merge_settings,
     save_settings, user_data_dir, DesktopSettings,
 };
 use sidecar::{http_origin_for_port, ws_origin_for_port, BackendManager};
@@ -31,6 +31,7 @@ struct DesktopInfo {
     is_elevated: bool,
     maximized: bool,
     startup_task_installed: bool,
+    admin_mode_installed: bool,
     api_port: u16,
 }
 
@@ -71,11 +72,11 @@ fn sync_overlay_bounds(overlay: &tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-fn desktop_overlay_show(app: AppHandle) {
+fn desktop_overlay_show(app: AppHandle) -> bool {
     let state = app.state::<AppState>();
     // Don't overlap the startup splash screen while Aiden is greeting on launch.
     if !state.splash_finished.load(Ordering::SeqCst) {
-        return;
+        return false;
     }
     let enabled = state
         .settings
@@ -83,13 +84,15 @@ fn desktop_overlay_show(app: AppHandle) {
         .map(|g| g.show_voice_overlay)
         .unwrap_or(true);
     if !enabled {
-        return;
+        return false;
     }
     if let Some(overlay) = app.get_webview_window("overlay") {
         sync_overlay_bounds(&overlay);
         let _ = overlay.set_always_on_top(true);
         let _ = overlay.show();
+        return true;
     }
+    false
 }
 
 #[tauri::command]
@@ -261,6 +264,7 @@ fn desktop_get_info(app: AppHandle) -> DesktopInfo {
         is_elevated: is_elevated(),
         maximized,
         startup_task_installed: is_scheduled_task_installed(),
+        admin_mode_installed: is_task_installed(TASK_OPEN) || is_scheduled_task_installed(),
         api_port: port,
     }
 }
@@ -361,6 +365,36 @@ fn desktop_open_logs_dir() -> Result<(), String> {
     open_folder(&dir)
 }
 
+/// Enable Admin mode: registers the elevated startup tasks after ONE UAC prompt.
+#[tauri::command]
+async fn desktop_enable_admin_mode(app: AppHandle) -> Result<(), String> {
+    // The logon task is only enabled when the user already chose "Launch Aiden when Windows starts".
+    let start_at_logon = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .map(|s| s.launch_at_startup)
+        .unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || register_admin_mode(start_at_logon))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Turn Admin mode off: removes both scheduled tasks (one UAC prompt) and restores plain startup.
+#[tauri::command]
+async fn desktop_disable_admin_mode(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(unregister_admin_mode)
+        .await
+        .map_err(|e| e.to_string())??;
+    let launch_at_startup = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .map(|s| s.launch_at_startup)
+        .unwrap_or(false);
+    apply_windows_startup(launch_at_startup)
+}
+
 #[tauri::command]
 fn desktop_quit(app: AppHandle) {
     let backend = app.state::<BackendManager>();
@@ -448,6 +482,23 @@ fn flush_window_geometry(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Admin mode: a normal (non-elevated) launch hands over to the elevated on-demand task, which
+    // already exists only after the user enabled Admin mode. If the task can't be started, carry on
+    // non-elevated. `--no-elevate` opts out.
+    #[cfg(windows)]
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let no_elevate = args.iter().any(|a| a.eq_ignore_ascii_case("--no-elevate"));
+        if !no_elevate && !is_elevated() && args.is_empty() {
+            // Only the installed exe the task runs may hand over; a dev/target build must start itself.
+            let current = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+            let task_exe = task_command(TASK_OPEN);
+            if should_hand_off_to_admin_task(&args, false, task_exe.as_deref(), &current) && run_task(TASK_OPEN) {
+                std::process::exit(0);
+            }
+        }
+    }
+
     let launched_background = std::env::args().any(|a| a.eq_ignore_ascii_case("--background"));
     let initial_settings = load_settings();
 
@@ -482,6 +533,8 @@ pub fn run() {
             desktop_open_data_dir,
             desktop_open_logs_dir,
             desktop_quit,
+            desktop_enable_admin_mode,
+            desktop_disable_admin_mode,
             updater::desktop_update_check,
             updater::desktop_update_install,
             updater::desktop_update_later,

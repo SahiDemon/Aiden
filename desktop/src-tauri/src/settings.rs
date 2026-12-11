@@ -45,6 +45,8 @@ pub struct DesktopSettings {
     pub show_splash_screen: bool,
     #[serde(default = "default_true")]
     pub show_voice_overlay: bool,
+    #[serde(default = "default_true")]
+    pub show_startup_animation: bool,
     #[serde(default)]
     pub launch_at_startup: bool,
     #[serde(default)]
@@ -70,6 +72,7 @@ impl Default for DesktopSettings {
             minimize_to_tray_on_close: true,
             show_splash_screen: true,
             show_voice_overlay: true,
+            show_startup_animation: true,
             launch_at_startup: false,
             always_on_top: false,
             compact_sidebar: false,
@@ -210,6 +213,9 @@ pub fn merge_settings(current: &DesktopSettings, updates: &serde_json::Value) ->
         if let Some(v) = obj.get("show_voice_overlay").and_then(|v| v.as_bool()) {
             next.show_voice_overlay = v;
         }
+        if let Some(v) = obj.get("show_startup_animation").and_then(|v| v.as_bool()) {
+            next.show_startup_animation = v;
+        }
         if let Some(v) = obj.get("launch_at_startup").and_then(|v| v.as_bool()) {
             next.launch_at_startup = v;
         }
@@ -284,23 +290,212 @@ pub fn is_elevated() -> bool {
     false
 }
 
+/// Scheduled task that starts Aiden elevated at logon (Admin mode).
+pub const TASK_LOGON: &str = "AidenDesktop";
+/// Scheduled task (no trigger) that opens an elevated Aiden on demand.
+pub const TASK_OPEN: &str = "AidenDesktopOpen";
+
 #[cfg(windows)]
-pub fn is_scheduled_task_installed() -> bool {
+fn run_schtasks(args: &[&str]) -> Option<bool> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     Command::new("schtasks.exe")
-        .args(["/Query", "/TN", "AidenDesktop"])
+        .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
+        .ok()
         .map(|o| o.status.success())
-        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+pub fn is_task_installed(name: &str) -> bool {
+    run_schtasks(&["/Query", "/TN", name]).unwrap_or(false)
 }
 
 #[cfg(not(windows))]
-pub fn is_scheduled_task_installed() -> bool {
+pub fn is_task_installed(_name: &str) -> bool {
     false
+}
+
+pub fn is_scheduled_task_installed() -> bool {
+    is_task_installed(TASK_LOGON)
+}
+
+/// Start a scheduled task now (used to hand a normal launch over to the elevated instance).
+#[cfg(windows)]
+pub fn run_task(name: &str) -> bool {
+    run_schtasks(&["/Run", "/TN", name]).unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub fn run_task(_name: &str) -> bool {
+    false
+}
+
+/// Standard base64 (RFC 4648) used for PowerShell -EncodedCommand.
+pub fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        out.push(TABLE[(n >> 18) as usize & 63] as char);
+        out.push(TABLE[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { TABLE[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+/// PowerShell command that runs the bundled registration script.
+/// The script is embedded in the binary and passed with -EncodedCommand: no temp file an
+/// unprivileged process could swap before the elevated PowerShell reads it.
+pub fn admin_mode_command(exe: &str, start_at_logon: bool, unregister: bool) -> String {
+    let script = include_str!("../../../scripts/windows/register_elevated_startup.ps1");
+    // Drop the <# ... #> help block first, then comment lines, to keep the encoded command short.
+    let script = match (script.find("<#"), script.find("#>")) {
+        (Some(a), Some(b)) if b > a => format!("{}{}", &script[..a], &script[b + 2..]),
+        _ => script.to_string(),
+    };
+    let body: String = script
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#') && !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let quoted = exe.replace('\'', "''");
+    let mut flags = String::new();
+    if start_at_logon {
+        flags.push_str(" -StartAtLogon");
+    }
+    if unregister {
+        flags.push_str(" -Unregister");
+    }
+    format!("$sb = [scriptblock]::Create(@'\n{body}\n'@); & $sb -InstalledExe '{quoted}'{flags}")
+}
+
+/// Run the registration script elevated: ONE UAC prompt (ShellExecute "runas"), then none.
+#[cfg(windows)]
+fn run_admin_script(start_at_logon: bool, unregister: bool) -> Result<(), String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let command = admin_mode_command(&exe.display().to_string(), start_at_logon, unregister);
+    let utf16: Vec<u8> = command.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let params = format!(
+        "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {}",
+        base64_encode(&utf16)
+    );
+    let verb = to_wide("runas");
+    let file = to_wide("powershell.exe");
+    let params_w = to_wide(&params);
+
+    unsafe {
+        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = file.as_ptr();
+        info.lpParameters = params_w.as_ptr();
+        info.nShow = 0; // SW_HIDE
+        if ShellExecuteExW(&mut info) == 0 {
+            return Err("Administrator permission was declined, so nothing was changed.".into());
+        }
+        if info.hProcess.is_null() {
+            return Ok(());
+        }
+        let wait = WaitForSingleObject(info.hProcess, 60_000);
+        let mut code: u32 = 1;
+        if wait != WAIT_TIMEOUT {
+            GetExitCodeProcess(info.hProcess, &mut code);
+        }
+        CloseHandle(info.hProcess);
+        if wait == WAIT_TIMEOUT {
+            return Err("Changing Admin mode timed out.".into());
+        }
+        if code != 0 {
+            return Err(format!("Changing Admin mode failed (exit code {code})."));
+        }
+    }
+    Ok(())
+}
+
+/// Register Admin mode. The logon task is created disabled unless `start_at_logon` is true.
+#[cfg(windows)]
+pub fn register_admin_mode(start_at_logon: bool) -> Result<(), String> {
+    run_admin_script(start_at_logon, false)
+}
+
+/// Remove Admin mode (both tasks). The caller re-applies the plain startup entry afterwards.
+#[cfg(windows)]
+pub fn unregister_admin_mode() -> Result<(), String> {
+    run_admin_script(false, true)
+}
+
+#[cfg(not(windows))]
+pub fn register_admin_mode(_start_at_logon: bool) -> Result<(), String> {
+    Err("Admin mode is only available on Windows.".into())
+}
+
+#[cfg(not(windows))]
+pub fn unregister_admin_mode() -> Result<(), String> {
+    Err("Admin mode is only available on Windows.".into())
+}
+
+/// The program a scheduled task runs (its `<Command>`), read from the task XML.
+#[cfg(windows)]
+pub fn task_command(name: &str) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let out = Command::new("schtasks.exe")
+        .args(["/Query", "/TN", name, "/XML"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_task_command(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(not(windows))]
+pub fn task_command(_name: &str) -> Option<String> {
+    None
+}
+
+pub fn parse_task_command(xml: &str) -> Option<String> {
+    let start = xml.find("<Command>")? + "<Command>".len();
+    let end = xml[start..].find("</Command>")? + start;
+    let raw = xml[start..end].trim().trim_matches('"');
+    Some(raw.replace("&amp;", "&").replace("&apos;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">"))
+}
+
+/// Hand a normal launch over to the elevated on-demand task only when this IS the installed exe the task
+/// runs (a dev or target\release build must not start the installed app) and no arguments would be dropped.
+pub fn should_hand_off_to_admin_task(
+    args_after_program: &[String],
+    elevated: bool,
+    task_exe: Option<&str>,
+    current_exe: &str,
+) -> bool {
+    if elevated || !args_after_program.is_empty() {
+        return false;
+    }
+    match task_exe {
+        Some(task) => task.trim().eq_ignore_ascii_case(current_exe.trim()),
+        None => false,
+    }
 }
 
 #[cfg(windows)]
@@ -313,8 +508,13 @@ pub fn apply_windows_startup(enabled: bool) -> Result<(), String> {
         KEY_SET_VALUE, REG_BINARY, REG_SZ,
     };
 
+    // With Admin mode installed the logon task replaces the HKCU Run entry: toggle it instead.
     if is_scheduled_task_installed() {
-        return Ok(());
+        let flag = if enabled { "/ENABLE" } else { "/DISABLE" };
+        return match run_schtasks(&["/Change", "/TN", TASK_LOGON, flag]) {
+            Some(true) => Ok(()),
+            _ => Err("Could not change the Admin mode startup task. Enable Admin mode again to manage it.".into()),
+        };
     }
 
     fn to_wide(s: &str) -> Vec<u16> {
@@ -394,11 +594,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn base64_encode_matches_rfc4648_vectors() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn admin_mode_command_embeds_script_and_quotes_the_exe() {
+        let cmd = admin_mode_command("C:\\Users\\o'brien\\Aiden.exe", true, false);
+        assert!(cmd.contains("-InstalledExe 'C:\\Users\\o''brien\\Aiden.exe'"));
+        assert!(cmd.contains("AidenDesktopOpen") && cmd.contains("RunLevel Highest") || cmd.contains("-RunLevel"));
+        assert!(!cmd.contains("<#"), "help block must be stripped");
+        assert!(cmd.starts_with("$sb = [scriptblock]::Create(@'"));
+        assert!(cmd.ends_with("-StartAtLogon"));
+        let off = admin_mode_command("C:\\a\\Aiden.exe", false, true);
+        assert!(off.ends_with("'C:\\a\\Aiden.exe' -Unregister"));
+    }
+
+    #[test]
+    fn parse_task_command_unquotes_and_unescapes() {
+        let xml = "<Exec><Command>\"C:\\Program Files\\Aiden &amp; Co\\Aiden.exe\"</Command></Exec>";
+        assert_eq!(parse_task_command(xml).unwrap(), "C:\\Program Files\\Aiden & Co\\Aiden.exe");
+        assert!(parse_task_command("<Exec/>").is_none());
+    }
+
+    #[test]
+    fn hand_off_only_for_the_installed_exe_without_args() {
+        let none: Vec<String> = vec![];
+        let args = vec!["--background".to_string()];
+        let installed = r"C:\Users\me\AppData\Local\Aiden\Aiden.exe";
+        assert!(should_hand_off_to_admin_task(&none, false, Some(installed), &installed.to_lowercase()));
+        // dev / target\release build: not the task's exe
+        assert!(!should_hand_off_to_admin_task(&none, false, Some(installed), r"F:\repo\target\release\Aiden.exe"));
+        // arguments would be dropped, already elevated, or no task
+        assert!(!should_hand_off_to_admin_task(&args, false, Some(installed), installed));
+        assert!(!should_hand_off_to_admin_task(&none, true, Some(installed), installed));
+        assert!(!should_hand_off_to_admin_task(&none, false, None, installed));
+    }
+
+    #[test]
     fn merge_settings_updates_tray_and_clamps_window_bounds() {
         let base = DesktopSettings::default();
         assert!(!base.minimize_to_tray_on_startup);
         assert!(base.minimize_to_tray_on_close);
         assert!(base.show_splash_screen);
+        assert!(base.show_startup_animation);
+        let no_anim = merge_settings(&base, &serde_json::json!({ "show_startup_animation": false }));
+        assert!(!no_anim.show_startup_animation);
 
         let updated = merge_settings(
             &base,

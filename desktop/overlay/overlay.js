@@ -3,6 +3,11 @@
   const capsuleEl = document.getElementById('voice-capsule')
   const stateLabelEl = document.getElementById('state-label')
   const textEl = document.getElementById('voice-text')
+  const glowCanvas = document.getElementById('glow')
+  const glowFallbackEl = document.getElementById('glow-fallback')
+  const stageEl = document.getElementById('startup-stage')
+  const filCanvas = document.getElementById('fil')
+  const query = new URLSearchParams(location.search)
 
   const LABELS = {
     listening: 'Listening',
@@ -21,6 +26,19 @@
   let reconnectTimer = null
   let reconnectAttempts = 0
   let hideTimer = null
+
+  // Window / animation phase. The glow is drawn by glow.js; this file only decides when.
+  //   hidden   window hidden, no rAF, no GPU use
+  //   startup  cinematic entrance playing (once per Aiden launch)
+  //   active   voice session on screen (summon, then breathing aura + capsule)
+  //   leaving  graceful blur/opacity exit; the window is hidden only after it completes
+  let phase = 'hidden'
+  let summon = false // true for a fresh summon: capsule drops in after the swell
+  let startupStarted = false // module flag: the entrance is attempted once per page lifetime
+  let startupToken = 0
+  let startupWatchdog = null
+  const EXIT_SAFETY_MS = 450 // extra wait if glow.js never reports the exit as finished
+  const STARTUP_SHOW_RETRIES = 40 // x500 ms: waits out the launch splash screen
 
   let overlayState = 'idle' // idle | listening | thinking | replying
   let sessionActive = false
@@ -42,6 +60,22 @@
     return Promise.resolve(null)
   }
 
+  let glow = null
+  try {
+    const entrance = window.AidenEntrance ? window.AidenEntrance.create(stageEl, filCanvas) : null
+    glow = window.AidenGlow.create({
+      canvas: glowCanvas,
+      fallback: glowFallbackEl,
+      extras: entrance,
+      onEnd: () => finishStartup(),
+      onLeft: () => finishExit(),
+    })
+  } catch (err) {
+    // Never let the visuals break the overlay: the capsule still works without the glow.
+    console.warn('[aiden-overlay] glow disabled:', err)
+    glow = null
+  }
+
   function computeCaptions(displayText, wordList) {
     const text = displayText || ''
     let cursor = 0
@@ -61,13 +95,16 @@
   }
 
   function render() {
-    const active = overlayState !== 'idle' || sessionActive
+    // While fading out keep the last content on screen instead of flashing the idle copy.
+    if (phase === 'leaving') return
     const visualState = overlayState === 'idle' ? 'thinking' : overlayState
     const displayText = visualState === 'listening' || visualState === 'thinking'
       ? userInput
       : currentText
 
-    presenceEl.className = `assistant-presence state-${visualState}${active ? ' active' : ''}`
+    presenceEl.className =
+      `assistant-presence state-${visualState}${phase === 'active' ? ' active' : ''}${summon ? ' summon' : ''}`
+    if (glow && phase === 'active') glow.setVisual(visualState)
     capsuleEl.className = `voice-capsule state-${visualState}`
     stateLabelEl.textContent = LABELS[visualState] || 'Listening'
 
@@ -102,17 +139,119 @@
       clearTimeout(hideTimer)
       hideTimer = null
     }
-    void invoke('desktop_overlay_show')
+    return invoke('desktop_overlay_show')
   }
 
-  function scheduleHide() {
+  function cancelStartupPending() {
+    startupToken += 1
+    if (startupWatchdog) {
+      clearTimeout(startupWatchdog)
+      startupWatchdog = null
+    }
+  }
+
+  // idle -> active: summon (or cut the startup cinematic, or reverse a running exit)
+  function activate() {
+    if (phase === 'active') {
+      void raiseOverlay()
+      return
+    }
+    cancelStartupPending()
+    const previous = phase
+    void raiseOverlay()
+    phase = 'active'
+    const result = glow ? glow.play('voice') : 'new'
+    // a reversed exit keeps the capsule where it is; every other path is a fresh summon
+    summon = previous !== 'leaving' || result !== 'reverse'
+    presenceEl.classList.remove('leaving')
+  }
+
+  // active -> idle: fade out first, hide the window only once the fade has finished
+  function beginExit() {
+    if (phase !== 'active') return
+    phase = 'leaving'
+    summon = false
+    presenceEl.classList.remove('active', 'summon')
+    presenceEl.classList.add('leaving')
+    if (glow) glow.leave()
+    const wait = (glow ? glow.leaveMs() : 750) + EXIT_SAFETY_MS
     if (hideTimer) clearTimeout(hideTimer)
-    hideTimer = setTimeout(() => {
+    hideTimer = setTimeout(finishExit, wait)
+  }
+
+  function finishExit() {
+    if (phase !== 'leaving') return
+    if (hideTimer) {
+      clearTimeout(hideTimer)
       hideTimer = null
-      if (overlayState === 'idle' && !sessionActive) {
-        void invoke('desktop_overlay_hide')
+    }
+    phase = 'hidden'
+    if (glow) glow.stop()
+    presenceEl.classList.remove('leaving')
+    void invoke('desktop_overlay_hide')
+  }
+
+  function finishStartup() {
+    if (startupWatchdog) {
+      clearTimeout(startupWatchdog)
+      startupWatchdog = null
+    }
+    if (phase !== 'startup') return
+    phase = 'hidden'
+    void invoke('desktop_overlay_hide')
+  }
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  // Startup entrance: once per Aiden launch, at the first successful backend websocket
+  // connect. Reconnects (and backend restarts) never replay it.
+  async function playStartup() {
+    if (!glow || phase !== 'hidden') return // a voice session is already on screen
+    const token = (startupToken += 1)
+    const stale = () => token !== startupToken || phase !== 'hidden'
+
+    let settings = null
+    try {
+      settings = await invoke('desktop_get_settings')
+    } catch {
+      // keep defaults (animation on)
+    }
+    if (settings && (settings.show_startup_animation === false || settings.show_voice_overlay === false)) return
+
+    // desktop_overlay_show returns false while the launch splash is still up: wait it out.
+    // null means "not running inside Tauri" (browser preview), which is fine.
+    let shown = false
+    for (let i = 0; i < STARTUP_SHOW_RETRIES && !shown; i += 1) {
+      if (stale()) return
+      let result = null
+      try {
+        result = await invoke('desktop_overlay_show')
+      } catch {
+        return
       }
-    }, 520)
+      if (result === false) await sleep(500)
+      else shown = true
+    }
+    if (!shown) return
+    if (stale()) return // a voice session took over while the window was being raised
+
+    phase = 'startup'
+    summon = false
+    glow.play('startup')
+    startupWatchdog = setTimeout(() => {
+      // safety net: never leave the window raised if the animation stalls
+      startupWatchdog = null
+      if (phase === 'startup') {
+        if (glow) glow.stop()
+        finishStartup()
+      }
+    }, glow.durations.startup + 2500)
+  }
+
+  function onBackendConnected() {
+    if (startupStarted) return
+    startupStarted = true
+    void playStartup()
   }
 
   function changeStage(stage) {
@@ -120,12 +259,12 @@
     const active = stage !== 'idle'
     sessionActive = active
     if (active) {
-      raiseOverlay()
+      activate()
     } else {
       userInput = ''
       currentText = ''
       activeWord = -1
-      scheduleHide()
+      beginExit()
     }
     render()
   }
@@ -207,7 +346,7 @@
         activeWord = -1
         overlayState = 'replying'
         sessionActive = true
-        raiseOverlay()
+        activate()
         render()
         break
       }
@@ -248,6 +387,7 @@
       ws = socket
       socket.onopen = () => {
         reconnectAttempts = 0
+        onBackendConnected()
       }
       socket.onmessage = (event) => {
         try {
@@ -285,6 +425,8 @@
     } catch {
       // use default
     }
+    // preview-only override so the overlay can be driven by a mock server (?debug=1&ws=...)
+    if (query.get('debug') === '1' && query.get('ws')) wsUrl = query.get('ws')
     connect()
   }
 
@@ -305,6 +447,18 @@
     }
   }, 30000)
 
+  if (query.get('demo') === '1') document.body.classList.add('demo')
+  if (query.get('debug') === '1') {
+    window.__aidenOverlay = {
+      glow,
+      handleMessage,
+      onBackendConnected,
+      get phase() { return phase },
+      get startupStarted() { return startupStarted },
+      get state() { return { overlayState, sessionActive, phase } },
+    }
+  }
+
   render()
-  void refreshOriginAndConnect()
+  if (query.get('nows') !== '1') void refreshOriginAndConnect()
 })()

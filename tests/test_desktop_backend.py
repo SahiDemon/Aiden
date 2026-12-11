@@ -53,6 +53,7 @@ def test_desktop_settings_round_trip_and_corrupt_recovery(tmp_path):
     assert defaults["minimize_to_tray_on_startup"] is False
     assert defaults["minimize_to_tray_on_close"] is True
     assert defaults["show_splash_screen"] is True
+    assert defaults["show_startup_animation"] is True
 
     saved = desktop_settings.save_desktop_settings(
         {

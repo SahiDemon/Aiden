@@ -72,11 +72,33 @@ class GameWatcher:
         while self._running:
             try:
                 await self.poll_once()
+                await self._maybe_auto_clean()
             except asyncio.CancelledError:
                 break
             except Exception as exc:
                 logger.warning("GameWatcher poll error: %s", exc)
             await asyncio.sleep(self.poll_interval)
+
+    async def _maybe_auto_clean(self) -> None:
+        """Optional: clean memory when usage crosses `auto_clean_threshold_percent` (0 = off).
+
+        Only runs when Aiden is already elevated (a background trigger must never raise a UAC prompt)
+        and at most once every 10 minutes.
+        """
+        settings = self.booster.get_config().get("settings") or {}
+        try:
+            threshold = float(settings.get("auto_clean_threshold_percent") or 0)
+        except (TypeError, ValueError):
+            return
+        if threshold <= 0:
+            return
+        ts = time.monotonic()
+        if ts - getattr(self, "_last_auto_clean", -1e9) < 600:
+            return
+        if not self.booster.win32.is_elevated() or psutil.virtual_memory().percent < threshold:
+            return
+        self._last_auto_clean = ts
+        await self.booster.clean_memory(trigger="auto_threshold")
 
     async def poll_once(self, now: Optional[float] = None) -> None:
         """Run one detection tick (isolated so unit tests can drive it deterministically)."""

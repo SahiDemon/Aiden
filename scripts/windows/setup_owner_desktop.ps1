@@ -72,15 +72,10 @@ if (-not $SkipScheduledTask) {
     if ($InstalledExe -and (Test-Path $InstalledExe)) {
         $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
         if ($isAdmin) {
-            Write-Host "`nRegistering zero-UAC elevated logon task (AidenDesktop)..." -ForegroundColor Cyan
-            $action = New-ScheduledTaskAction -Execute $InstalledExe -Argument "--background" -WorkingDirectory (Split-Path -Parent $InstalledExe)
-            $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-            $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
-            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-            Register-ScheduledTask -TaskName "AidenDesktop" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-            Write-Host "  [ok] Scheduled task 'AidenDesktop' registered (RunLevel: Highest, launches with --background)." -ForegroundColor Green
+            Write-Host "`nRegistering Admin mode (AidenDesktop + AidenDesktopOpen scheduled tasks)..." -ForegroundColor Cyan
+            & (Join-Path $PSScriptRoot "register_elevated_startup.ps1") -InstalledExe $InstalledExe
         } else {
-            Write-Host "`n[note] Run this script as Administrator to register the zero-UAC elevated 'AidenDesktop' logon task." -ForegroundColor Yellow
+            Write-Host "`n[note] Run this script as Administrator to register Admin mode (two zero-UAC elevated scheduled tasks)." -ForegroundColor Yellow
             Write-Host "       Data migration is already complete!" -ForegroundColor DarkGray
         }
     } else {

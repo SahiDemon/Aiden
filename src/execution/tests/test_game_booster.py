@@ -113,6 +113,8 @@ def _make_booster(tmp_path):
     sys_ctrl.set_power_plan_by_guid = AsyncMock(return_value=(True, {"message": "Restored"}))
     win32 = FakeWin32()
     booster = GameBooster(store=store, system_controller=sys_ctrl, win32_ops=win32)
+    # Existing tests exercise app handling only; memory cleaning has its own tests below.
+    booster._config["settings"]["memory_clean_on_boost"] = False
     return booster, sys_ctrl, win32
 
 
@@ -520,3 +522,155 @@ async def test_watcher_readopts_auto_session_after_restart_and_ignores_manual(tm
     await watcher.poll_once(now=20.0)
     await watcher.poll_once(now=30.0)
     restore_mock.assert_not_awaited()
+
+# ---- Memory clean wiring, boost summary, profile editing ----
+
+
+def _patch_procs(monkeypatch, booster, procs):
+    monkeypatch.setattr("psutil.process_iter", lambda attrs=None: list(procs.values()))
+    monkeypatch.setattr("psutil.Process", lambda pid: procs[pid])
+    monkeypatch.setattr("psutil.pid_exists", lambda pid: False)
+    monkeypatch.setattr(booster, "_self_protected_pids", lambda: set())
+    monkeypatch.setattr(booster, "_is_on_battery", lambda: False)
+    monkeypatch.setattr("src.execution.game_booster.broadcast_message", AsyncMock())
+
+
+class FakeCleaner:
+    def __init__(self, result=None):
+        self.calls = []
+        self.result = result or {
+            "success": True, "elevated": True, "needs_admin": False, "freed_mb": 1229.0,
+            "trimmed_processes": 3, "steps": [{"id": "standby_list", "ok": True, "reason": None}],
+            "message": "Freed about 1.2 GB",
+        }
+
+    def clean(self, **kwargs):
+        self.calls.append(kwargs)
+        return dict(self.result)
+
+
+@pytest.mark.asyncio
+async def test_clean_memory_passes_protections_to_the_cleaner(tmp_path, monkeypatch):
+    cleaner = FakeCleaner()
+    store = BoosterStore(config_path=tmp_path / "c.json", session_path=tmp_path / "s.json")
+    booster = GameBooster(store=store, system_controller=MagicMock(), win32_ops=FakeWin32(), memory_cleaner=cleaner)
+    booster._config["watched_games"] = [{"exe": "Watched.exe", "name": "W"}]
+    monkeypatch.setattr(booster, "_self_protected_pids", lambda: {42})
+    monkeypatch.setattr("src.execution.game_booster.broadcast_message", AsyncMock())
+    res = await booster.clean_memory(trigger="voice", trigger_exe="game.exe")
+    call = cleaner.calls[0]
+    assert call["self_pids"] == {42} and "explorer.exe" in call["protected_names"]
+    assert call["watched_games"] == ["watched.exe"] and call["trigger_exe"] == "game.exe"
+    assert res["freed_mb"] == 1229.0 and res["status"]["last_clean"]["freed_mb"] == 1229.0
+
+
+@pytest.mark.asyncio
+async def test_boost_cleans_memory_when_enabled_and_reports_cache_separately(tmp_path, monkeypatch):
+    cleaner = FakeCleaner()
+    store = BoosterStore(config_path=tmp_path / "c.json", session_path=tmp_path / "s.json")
+    sys_ctrl = MagicMock()
+    sys_ctrl.get_active_power_plan = AsyncMock(return_value={"guid": "bal", "name": "Balanced"})
+    sys_ctrl.set_power_plan = AsyncMock(return_value=(True, {"guid": "hp", "name": "High performance"}))
+    booster = GameBooster(store=store, system_controller=sys_ctrl, win32_ops=FakeWin32(), memory_cleaner=cleaner)
+    _patch_procs(monkeypatch, booster, {301: FakeProc(301, "Discord.exe", 220.0)})
+    res = await booster.boost(profile_id="gaming", trigger="auto:game.exe")
+    assert len(cleaner.calls) == 1 and cleaner.calls[0]["trigger_exe"] == "game.exe"
+    assert "Cleaned about 1.2 GB of cached memory" in res["message"]
+    assert res["summary"]["memory_clean"]["freed_mb"] == 1229.0
+    assert res["summary"]["power_plan"]["changed"] is True
+    assert res["status"]["last_boost_summary"]["apps_ram_freed_mb"] == 0.0  # eco frees no app RAM
+
+    booster._config["settings"]["memory_clean_on_boost"] = False
+    await booster.boost(profile_id="focus")
+    assert len(cleaner.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_boost_summary_lists_applied_skipped_not_running_and_protected(tmp_path, monkeypatch):
+    booster, _sys, _win32 = _make_booster(tmp_path)
+    _patch_procs(monkeypatch, booster, {301: FakeProc(301, "Discord.exe", 220.0)})
+    res = await booster.boost(profile_id="gaming", app_overrides={"explorer.exe": "close"})
+    summary = res["summary"]
+    assert [a["key"] for a in summary["applied"]] == ["discord.exe"]
+    assert "chrome.exe" in {n["key"] for n in summary["not_running"]}
+    assert {p["key"] for p in summary["protected"]} == {"explorer.exe"}
+    assert "weren't running" in res["message"]
+    assert res["message"].startswith("Gaming Boost active: throttled Discord")
+
+
+@pytest.mark.asyncio
+async def test_boost_message_names_at_most_three_apps(tmp_path, monkeypatch):
+    booster, _sys, _win32 = _make_booster(tmp_path)
+    names = ["a1.exe", "b2.exe", "c3.exe", "d4.exe", "e5.exe"]
+    _patch_procs(monkeypatch, booster, {i: FakeProc(i, n, 200.0) for i, n in enumerate(names, start=900)})
+    res = await booster.boost(profile_id="focus", app_overrides={n: "eco" for n in names})
+    assert "throttled A1, B2, C3 +2 more" in res["message"]
+
+
+@pytest.mark.asyncio
+async def test_profile_power_plan_wins_over_global_setting(tmp_path, monkeypatch):
+    booster, sys_ctrl, _win32 = _make_booster(tmp_path)
+    _patch_procs(monkeypatch, booster, {301: FakeProc(301, "Discord.exe", 220.0)})
+    booster._config["settings"]["power_plan_mode"] = "balanced"
+    booster._config["profiles"]["gaming"]["power_plan_mode"] = "ultimate_performance"
+    await booster.boost(profile_id="gaming")
+    sys_ctrl.set_power_plan.assert_awaited_once_with("ultimate_performance")
+
+
+@pytest.mark.asyncio
+async def test_boost_reports_profile_apps_that_were_not_running(tmp_path, monkeypatch):
+    booster, _sys, _win32 = _make_booster(tmp_path)
+    _patch_procs(monkeypatch, booster, {301: FakeProc(301, "Discord.exe", 220.0)})
+    res = await booster.boost(profile_id="gaming")
+    assert [c["key"] for c in res["changed"]] == ["discord.exe"]
+    assert "chrome.exe" in {n["key"] for n in res["not_running"]}
+    last = res["status"]["session"]["last_apply"]
+    assert last["rule_count"] == len(last["not_running"]) + 1
+    assert res["status"]["session"]["applied_rules"]["chrome.exe"] == "close"
+
+
+def test_edit_builtin_profile_persists_and_resets(tmp_path):
+    booster, _sys, _win32 = _make_booster(tmp_path)
+    booster.upsert_profile("gaming", {
+        "name": "My Gaming", "description": "mine", "switch_power_plan": False,
+        "app_rules": {"Chrome": "suspend", "steam.exe": "KEEP", "bad": "nuke"},
+    })
+    reloaded = GameBooster(store=booster.store, system_controller=MagicMock(), win32_ops=FakeWin32())
+    prof = reloaded.get_config()["profiles"]["gaming"]
+    assert prof["name"] == "My Gaming" and prof["builtin"] is True
+    assert prof["switch_power_plan"] is False
+    assert prof["app_rules"] == {"chrome.exe": "suspend", "steam.exe": "keep"}
+    assert "firefox.exe" not in prof["app_rules"]  # removed rules stay removed (no merge with defaults)
+
+    ok, _msg, restored = reloaded.reset_profile("gaming")
+    assert ok and restored["name"] == "Gaming Boost" and restored["app_rules"]["firefox.exe"] == "close"
+    assert reloaded.reset_profile("nope")[0] is False
+    assert reloaded.delete_profile("gaming")[0] is False
+
+
+def test_memory_clean_settings_default_on_and_are_allowlisted(tmp_path):
+    booster, _sys, _win32 = _make_booster(tmp_path)
+    defaults = BoosterStore(config_path=tmp_path / "x.json").load_config()["settings"]
+    for key in ("memory_clean_on_boost", "memory_clean_working_sets", "memory_clean_file_cache",
+                "memory_clean_modified", "memory_clean_purge_standby", "memory_clean_combine", "memory_clean_registry"):
+        assert defaults[key] is True, key
+    assert defaults["memory_clean_cooldown_seconds"] == 30
+    s = booster.update_settings({"memory_clean_registry": False, "auto_clean_threshold_percent": 90, "evil": 1})
+    assert s["memory_clean_registry"] is False and s["auto_clean_threshold_percent"] == 90 and "evil" not in s
+
+
+def test_clean_memory_command_is_valid():
+    assert command_action_error({"type": "game_booster", "params": {"action": "clean_memory"}}) is None
+
+
+def test_last_boost_summary_and_last_clean_survive_a_restart(tmp_path):
+    from src.utils.booster_store import BoosterStore
+
+    store = BoosterStore(config_path=tmp_path / "c.json", session_path=tmp_path / "s.json")
+    state = store.load_session_state()
+    state["last_clean"] = {"freed_mb": 512, "message": "Freed about 512 MB."}
+    state["last_boost_summary"] = {"applied": [{"key": "chrome.exe"}], "at": "now"}
+    store.save_session_state(state)
+    again = BoosterStore(config_path=tmp_path / "c.json", session_path=tmp_path / "s.json").load_session_state()
+    assert again["last_clean"]["freed_mb"] == 512
+    assert again["last_boost_summary"]["applied"][0]["key"] == "chrome.exe"

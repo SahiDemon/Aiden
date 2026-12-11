@@ -9,16 +9,33 @@
   <body>
     <div id="overlay-root" class="app-container">
       <div id="presence" class="assistant-presence state-listening" aria-hidden="true">
-        <div class="screen-aura" aria-hidden="true">
-          <div class="aura-rim"></div>
-          <div class="aura-edge edge-top"></div>
-          <div class="aura-edge edge-bottom"></div>
-          <div class="aura-edge edge-left"></div>
-          <div class="aura-edge edge-right"></div>
-          <div class="aura-corner corner-tl"></div>
-          <div class="aura-corner corner-tr"></div>
-          <div class="aura-corner corner-bl"></div>
-          <div class="aura-corner corner-br"></div>
+        <canvas id="glow" class="glow-canvas" aria-hidden="true"></canvas>
+        <div id="glow-fallback" class="glow-fallback" aria-hidden="true"></div>
+        <div id="startup-stage" class="startup-stage" aria-hidden="true">
+          <canvas id="fil" class="fil-canvas"></canvas>
+          <div id="halo"></div>
+          <div id="emblem-wrap">
+            <svg id="emblem" viewBox="0 0 64 64" aria-label="Aiden">
+              <defs>
+                <linearGradient id="tile" x1="0" y1="0" x2="0.4" y2="1">
+                  <stop offset="0" stop-color="#1b2140"/><stop offset="1" stop-color="#0a0d1c"/>
+                </linearGradient>
+                <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" class="s-c3" stop-color="#dff7ff" stop-opacity=".9"/>
+                  <stop offset=".5" class="s-c1" stop-color="#1a52ff" stop-opacity=".25"/>
+                  <stop offset="1" class="s-c2" stop-color="#4cd9ff" stop-opacity=".8"/>
+                </linearGradient>
+                <linearGradient id="glyph" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#ffffff"/><stop offset="1" class="s-c2" stop-color="#4cd9ff"/>
+                </linearGradient>
+              </defs>
+              <path d="M19 0H45A19 19 0 0 1 64 19V45A19 19 0 0 1 45 64H6A6 6 0 0 1 0 58V19A19 19 0 0 1 19 0Z" fill="url(#tile)"/>
+              <path d="M19 .6H45A18.4 18.4 0 0 1 63.4 19V45A18.4 18.4 0 0 1 45 63.4H6A5.4 5.4 0 0 1 .6 58V19A18.4 18.4 0 0 1 19 .6Z" fill="none" stroke="url(#rim)" stroke-width="1.2"/>
+              <text x="32" y="46" text-anchor="middle" font-family="Segoe UI Variable Display,Segoe UI,system-ui,sans-serif" font-weight="600" font-size="44" fill="url(#glyph)">a</text>
+            </svg>
+          </div>
+          <div id="word"><span>A</span><span>I</span><span>D</span><span>E</span><span>N</span></div>
+          <div id="status"><i></i>ONLINE &middot; READY</div>
         </div>
         <div class="capsule-position">
           <div id="voice-capsule" class="voice-capsule state-listening" role="status" aria-live="polite">
@@ -43,6 +60,8 @@
         </div>
       </div>
     </div>
+    <script src="./glow.js"></script>
+    <script src="./entrance.js"></script>
     <script src="./overlay.js"></script>
   </body>
 </html>

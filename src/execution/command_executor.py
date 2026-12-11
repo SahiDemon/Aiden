@@ -980,6 +980,9 @@ class CommandExecutor:
                 auto_state = "on" if st["settings"].get("auto_boost_enabled", True) else "off"
                 msg = f"Game Booster is idle. Auto-Boost is {auto_state}."
             return True, {"type": "game_booster", "message": msg}
+        if action == "clean_memory":
+            result = await booster.clean_memory(trigger="voice")
+            return bool(result.get("success")), {"type": "game_booster", "message": result.get("message", "")}
         if action == "suspend_app":
             result = await booster.apply_single_app(str(app_name or ""), "suspend")
             return bool(result.get("success")), {"type": "game_booster", "message": result.get("message", "")}

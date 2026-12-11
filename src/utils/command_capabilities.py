@@ -35,7 +35,7 @@ ACTION_SETS = {
         "cancel_shutdown", "no", "cancel", "abort", "get_status", "status",
     },
     "game_booster": {
-        "boost", "restore", "status", "suspend_app", "resume_app",
+        "boost", "restore", "status", "clean_memory", "suspend_app", "resume_app",
         "close_app", "eco_app", "enable_auto_boost", "disable_auto_boost",
     },
 }

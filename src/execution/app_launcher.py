@@ -10,6 +10,7 @@ import winreg
 import re
 
 from src.database.redis_client import get_redis_client
+from src.utils.elevation import spawn_user_shell, startfile_user
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -166,7 +167,7 @@ class AppLauncher:
         """Try launching app from system PATH"""
         try:
             # Try direct name (suppress output)
-            subprocess.Popen(app_name, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            spawn_user_shell(app_name, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             logger.info(f"Launched {app_name} from PATH")
             return True
         except Exception:
@@ -174,7 +175,7 @@ class AppLauncher:
         
         if not app_name.endswith(".exe"):
             try:
-                subprocess.Popen(f"{app_name}.exe", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                spawn_user_shell(f"{app_name}.exe", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 logger.info(f"Launched {app_name}.exe from PATH")
                 return True
             except Exception:
@@ -256,7 +257,7 @@ class AppLauncher:
                             if app_name in file.lower():
                                 shortcut_path = os.path.join(root, file)
                                 logger.info(f"Launching from Start Menu: {shortcut_path}")
-                                os.startfile(shortcut_path)
+                                startfile_user(shortcut_path)
                                 return True
             
             return False
@@ -268,7 +269,7 @@ class AppLauncher:
     def _launch_exe(self, path: str) -> bool:
         """Launch executable at given path"""
         try:
-            subprocess.Popen(path, shell=True)
+            spawn_user_shell(path)
             return True
         except Exception as e:
             logger.error(f"Error launching {path}: {e}")
@@ -510,7 +511,7 @@ class AppLauncher:
         """Launch a Steam game by appid using steam protocol (steam://run/<id>) or steam.exe -applaunch."""
         try:
             # Preferred: protocol (use steam://run/<id> for compatibility)
-            subprocess.Popen(f'start "" "steam://run/{appid}"', shell=True)
+            spawn_user_shell(f'start "" "steam://run/{appid}"')
             logger.info(f"Launching Steam appid via protocol (run): {appid}")
             return True
         except Exception:
@@ -520,7 +521,7 @@ class AppLauncher:
                 steam_exe = os.path.join(steam_dir, "steam.exe")
                 if os.path.isfile(steam_exe):
                     try:
-                        subprocess.Popen(f'"{steam_exe}" -applaunch {appid}', shell=True)
+                        spawn_user_shell(f'"{steam_exe}" -applaunch {appid}')
                         logger.info(f"Launching Steam appid via steam.exe -applaunch: {appid}")
                         return True
                     except Exception:

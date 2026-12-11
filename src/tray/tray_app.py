@@ -9,6 +9,7 @@ import pystray
 from PIL import Image, ImageDraw
 
 from src.utils.config import get_settings
+from src.utils.elevation import open_url
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -125,7 +126,7 @@ class AidenTrayApp:
             protocol = "https" if os.path.exists("key.pem") else "http"
             url = f"{protocol}://{host}:{self.settings.api.port}"
             logger.info(f"Opening dashboard: {url}")
-            webbrowser.open(url)
+            open_url(url)
         except Exception as e:
             logger.error(f"Error opening dashboard: {e}")
     
