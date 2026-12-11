@@ -26,6 +26,34 @@ except ImportError:  # pragma: no cover - optional dependency
     PYCAW_AVAILABLE = False
 
 
+# Aiden's own programs. They must never be ducked: the app's voice would go silent, and Windows remembers the mute.
+_AIDEN_PROCESS_NAMES = {"aiden.exe", "aiden-backend.exe", "aiden-desktop.exe", "aiden-setup.exe"}
+_WEBVIEW_PROCESS_NAMES = {"msedgewebview2.exe"}
+
+
+def _is_aiden_process(process) -> bool:
+    """True for Aiden's own programs, including the WebView2 processes that play its voice in the app."""
+    try:
+        name = process.name().lower()
+    except Exception:
+        return False
+    if name in _AIDEN_PROCESS_NAMES:
+        return True
+    if name in _WEBVIEW_PROCESS_NAMES:
+        # A WebView2 helper belongs to Aiden when Aiden.exe is one of its ancestors.
+        try:
+            parent = process.parent()
+            for _ in range(6):
+                if parent is None:
+                    break
+                if parent.name().lower() in _AIDEN_PROCESS_NAMES:
+                    return True
+                parent = parent.parent()
+        except Exception:
+            return False
+    return False
+
+
 class AudioSessionDucker:
     """Mute active non-whitelisted app sessions while STT is listening."""
 
@@ -68,6 +96,8 @@ class AudioSessionDucker:
                 if process_id == self._current_pid:
                     continue
                 if process_name in self._excluded_processes:
+                    continue
+                if _is_aiden_process(process):
                     continue
 
                 try:
@@ -166,6 +196,35 @@ class AudioSessionDucker:
     def restore_all(self) -> None:
         """Release only Aiden-owned mutes, even if startup lost its state dict."""
         self.restore_after_listening({"muted_sessions": list(self._muted_by_aiden)})
+        self.unmute_aiden_sessions()
+
+    def _available(self) -> bool:
+        return bool(PYCAW_AVAILABLE)
+
+    def unmute_aiden_sessions(self) -> bool:
+        """Unmute Aiden's own audio sessions. Heals a mute left behind by an older version or a missed restore."""
+        if not self._available():
+            return False
+        try:
+            sessions = AudioUtilities.GetAllSessions()
+        except Exception as exc:
+            logger.debug(f"Could not enumerate audio sessions to unmute Aiden: {exc}")
+            return False
+
+        unmuted_any = False
+        for session in sessions:
+            try:
+                process = session.Process
+                if not process or not (process.pid == self._current_pid or _is_aiden_process(process)):
+                    continue
+                simple_volume = session.SimpleAudioVolume
+                if simple_volume.GetMute():
+                    simple_volume.SetMute(0, None)
+                    logger.info(f"Unmuted Aiden's own audio: {process.name()} ({process.pid})")
+                    unmuted_any = True
+            except Exception:
+                continue
+        return unmuted_any
 
     def unmute_process(self, process_name: str) -> bool:
         """Ensure any Windows WASAPI audio session for process_name is unmuted."""
