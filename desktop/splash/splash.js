@@ -20,6 +20,19 @@
   let rafId = null
   let seenSpeaking = false
 
+  // Theme colours (read from the CSS tokens; re-read when the theme changes).
+  const palette = { accent: '#61a4ff', hi: '#a6edff', accent2: '#4cd9ff', ember: false }
+  function readPalette() {
+    const css = getComputedStyle(document.documentElement)
+    const pick = (name, fallback) => css.getPropertyValue(name).trim() || fallback
+    palette.accent = pick('--accent', palette.accent)
+    palette.hi = pick('--accent-hi', palette.hi)
+    palette.accent2 = pick('--accent-2', palette.accent2)
+    palette.ember = document.documentElement.getAttribute('data-theme') === 'phoenix'
+  }
+  readPalette()
+  if (window.AidenTheme) window.AidenTheme.onChange(readPalette)
+
   function invoke(command, args = {}) {
     const internals = window.__TAURI_INTERNALS__
     if (internals && typeof internals.invoke === 'function') {
@@ -154,7 +167,7 @@
           else ctx.lineTo(x, y)
         }
         const alpha = (currentMode === 'speaking' ? 0.78 : 0.56) - line * 0.068
-        ctx.strokeStyle = line === 0 ? '#ebd096' : '#d3b071'
+        ctx.strokeStyle = line === 0 ? palette.hi : palette.accent
         ctx.globalAlpha = Math.max(0.06, alpha * introFactor)
         ctx.lineWidth = line === 0 ? 1.85 : 1.05
         ctx.stroke()
@@ -167,7 +180,7 @@
         const edgeFade = Math.sin(Math.PI * (mx / width))
         ctx.beginPath()
         ctx.arc(mx, my, m.r, 0, Math.PI * 2)
-        ctx.fillStyle = '#ebd096'
+        ctx.fillStyle = palette.hi
         ctx.globalAlpha = Math.max(0, edgeFade * (currentMode === 'speaking' ? 0.5 : 0.28) * introFactor)
         ctx.fill()
       }
@@ -219,6 +232,8 @@
     }, reducedMotion ? 40 : delayMs)
   }
 
+  let splashHidden = false
+
   function handleGreetingEvent(greeting) {
     if (!greeting || handoffStarted) return
     const state = greeting.state
@@ -226,11 +241,17 @@
     if (state === 'speaking') {
       seenSpeaking = true
       actionsEl.hidden = true
-      setMode('speaking', 'Speaking')
+      if (!splashHidden) {
+        // The startup entrance takes over now (it plays with the startup music and the greeting):
+        // fade the splash out so the two never overlap. The main window still opens when the greeting is done.
+        splashHidden = true
+        setMode('exiting', '')
+        setTimeout(() => void invoke('desktop_hide_splash'), reducedMotion ? 20 : 420)
+      }
       if (!speakingCapTimer) {
         speakingCapTimer = setTimeout(() => {
           finishSplash({ setupRequired: false, delayMs: 180 })
-        }, 18000)
+        }, 45000)
       }
     } else if (state === 'done') {
       finishSplash({ setupRequired: false, delayMs: seenSpeaking ? 260 : 420 })

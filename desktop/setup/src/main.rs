@@ -706,6 +706,50 @@ fn setup_exit(app: AppHandle) {
     app.exit(0);
 }
 
+/// Theme saved by the main app (`theme` in desktop_settings.json): "blue" (default) or "phoenix".
+fn theme_from_settings_json(contents: &str) -> String {
+    let theme = serde_json::from_str::<serde_json::Value>(contents)
+        .ok()
+        .and_then(|v| v.get("theme").and_then(|t| t.as_str().map(|s| s.trim().to_ascii_lowercase())));
+    match theme.as_deref() {
+        Some("phoenix") => "phoenix".to_string(),
+        _ => "blue".to_string(),
+    }
+}
+
+/// Surface saved by the main app (`surface` in desktop_settings.json): "normal" (default) or "amoled".
+fn surface_from_settings_json(contents: &str) -> String {
+    let surface = serde_json::from_str::<serde_json::Value>(contents)
+        .ok()
+        .and_then(|v| v.get("surface").and_then(|t| t.as_str().map(|s| s.trim().to_ascii_lowercase())));
+    match surface.as_deref() {
+        Some("amoled") => "amoled".to_string(),
+        _ => "normal".to_string(),
+    }
+}
+
+fn settings_file_path() -> PathBuf {
+    let base = match std::env::var("AIDEN_DATA_DIR").ok().filter(|s| !s.trim().is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into())).join("Aiden"),
+    };
+    base.join("config").join("desktop_settings.json")
+}
+
+#[tauri::command]
+fn setup_theme() -> String {
+    std::fs::read_to_string(settings_file_path())
+        .map(|c| theme_from_settings_json(&c))
+        .unwrap_or_else(|_| "blue".to_string())
+}
+
+#[tauri::command]
+fn setup_surface() -> String {
+    std::fs::read_to_string(settings_file_path())
+        .map(|c| surface_from_settings_json(&c))
+        .unwrap_or_else(|_| "normal".to_string())
+}
+
 #[tauri::command]
 fn setup_open_log() {
     let path = log_path();
@@ -733,6 +777,8 @@ fn main() {
             setup_busy,
             setup_launch,
             setup_exit,
+            setup_theme,
+            setup_surface,
             setup_open_log,
             setup_open_releases
         ])
@@ -742,8 +788,37 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::compare_versions;
+    use super::{compare_versions, surface_from_settings_json, theme_from_settings_json};
     use std::cmp::Ordering::*;
+
+    #[test]
+    fn theme_copy_matches_the_shared_source() {
+        assert_eq!(
+            include_str!("../ui/theme.css"),
+            include_str!("../../shared/theme.css"),
+            "desktop/setup/ui/theme.css must be an exact copy of desktop/shared/theme.css"
+        );
+    }
+
+    #[test]
+    fn theme_from_settings_defaults_to_blue() {
+        assert_eq!(theme_from_settings_json(r#"{"theme":"phoenix"}"#), "phoenix");
+        assert_eq!(theme_from_settings_json(r#"{"theme":" Phoenix "}"#), "phoenix");
+        assert_eq!(theme_from_settings_json(r#"{"theme":"neon"}"#), "blue");
+        assert_eq!(theme_from_settings_json(r#"{"theme":5}"#), "blue");
+        assert_eq!(theme_from_settings_json("{}"), "blue");
+        assert_eq!(theme_from_settings_json("not json"), "blue");
+    }
+
+    #[test]
+    fn surface_from_settings_defaults_to_normal() {
+        assert_eq!(surface_from_settings_json(r#"{"surface":"amoled"}"#), "amoled");
+        assert_eq!(surface_from_settings_json(r#"{"surface":" AMOLED "}"#), "amoled");
+        assert_eq!(surface_from_settings_json(r#"{"surface":"neon"}"#), "normal");
+        assert_eq!(surface_from_settings_json(r#"{"surface":5}"#), "normal");
+        assert_eq!(surface_from_settings_json("{}"), "normal");
+        assert_eq!(surface_from_settings_json("not json"), "normal");
+    }
 
     #[test]
     fn compare_versions_orders_numerically() {

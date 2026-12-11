@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="%PUBLIC_URL%/favicon.ico?v=4" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#171914" />
+    <meta name="theme-color" content="#070b14" />
     <meta
       name="description"
       content="Chat, speak, and control your PC with Aiden, your personal assistant."
@@ -15,6 +15,19 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@400;500;600&display=swap" rel="stylesheet">
     <title>Aiden AI Dashboard</title>
+    <script>
+      (function () {
+        try {
+          var v = (localStorage.getItem('aiden-theme') || '').toLowerCase();
+          var t = v === 'phoenix' || v === 'studio' ? 'phoenix' : 'blue';
+          document.documentElement.setAttribute('data-theme', t);
+          var s = (localStorage.getItem('aiden-surface') || '').trim().toLowerCase() === 'amoled';
+          try { var q = new URLSearchParams(location.search).get('surface'); if (q) s = q.trim().toLowerCase() === 'amoled'; } catch (e) {}
+          if (s) document.documentElement.setAttribute('data-surface', 'amoled');
+          document.documentElement.style.background = s ? '#000000' : t === 'phoenix' ? '#0d0807' : '#070b14';
+        } catch (e) {}
+      })();
+    </script>
     <style>
       body {
         margin: 0;
@@ -23,7 +36,7 @@
           sans-serif;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
-        background: #171914;
+        background: var(--app-bg, #070b14);
         color: white;
       }
     </style>

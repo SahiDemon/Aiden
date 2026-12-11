@@ -15,11 +15,11 @@
     90deg,
     rgba(255, 255, 255, 0.6) 0%,
     rgba(255, 255, 255, 1) 15%,
-    rgba(135, 206, 250, 1) 30%,
-    rgba(76, 130, 247, 1) 45%,
-    rgba(59, 130, 246, 1) 50%,
-    rgba(76, 130, 247, 1) 55%,
-    rgba(135, 206, 250, 1) 70%,
+    color-mix(in srgb, var(--accent-hi) 100%, transparent) 30%,
+    rgba(var(--accent-rgb), 1) 45%,
+    rgba(var(--accent-rgb), 1) 50%,
+    rgba(var(--accent-rgb), 1) 55%,
+    color-mix(in srgb, var(--accent-hi) 100%, transparent) 70%,
     rgba(255, 255, 255, 1) 85%,
     rgba(255, 255, 255, 0.6) 100%
   );
@@ -30,7 +30,7 @@
   color: transparent;
   animation: shimmer 2.5s ease-in-out infinite;
   will-change: background-position;
-  filter: drop-shadow(0 0 5px rgba(76, 130, 247, 0.4));
+  filter: drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.4));
 }
 
 /* When not active, show normal white text */
@@ -52,10 +52,10 @@
   height: 70%;
   background: radial-gradient(
     ellipse at center,
-    rgba(76, 130, 247, 0.35) 0%,
-    rgba(135, 206, 250, 0.25) 20%,
-    rgba(59, 130, 246, 0.18) 40%,
-    rgba(76, 130, 247, 0.1) 60%,
+    rgba(var(--accent-rgb), 0.35) 0%,
+    color-mix(in srgb, var(--accent-hi) 25%, transparent) 20%,
+    rgba(var(--accent-rgb), 0.18) 40%,
+    rgba(var(--accent-rgb), 0.1) 60%,
     transparent 80%
   );
   filter: blur(30px);

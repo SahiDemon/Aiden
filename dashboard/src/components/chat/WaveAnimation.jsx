@@ -12,7 +12,7 @@ export default function WaveAnimation({ isActive, isSpeaking, isProcessing = fal
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
     let frame, width = 0, height = 0, phase = 0, previous = 0, amplitude = 16
     let visible = true
-    let waveColor = getComputedStyle(canvas).getPropertyValue('--amber').trim() || '#d3b071'
+    let waveColor = getComputedStyle(canvas).getPropertyValue('--amber').trim() || '#61a4ff'
     const resize = () => {
       const bounds = canvas.getBoundingClientRect()
       width = bounds.width; height = bounds.height
@@ -53,7 +53,7 @@ export default function WaveAnimation({ isActive, isSpeaking, isProcessing = fal
     intersection.observe(canvas)
     document.addEventListener('visibilitychange', visibility)
     motionQuery.addEventListener('change', start)
-    const themeChanged = () => { waveColor = getComputedStyle(canvas).getPropertyValue('--amber').trim() || '#d3b071'; start() }
+    const themeChanged = () => { waveColor = getComputedStyle(canvas).getPropertyValue('--amber').trim() || '#61a4ff'; start() }
     window.addEventListener('aiden-theme-change', themeChanged)
     resize(); start()
     return () => { window.removeEventListener('aiden-theme-change', themeChanged); cancelAnimationFrame(frame); observer.disconnect(); intersection.disconnect(); document.removeEventListener('visibilitychange', visibility); motionQuery.removeEventListener('change', start) }

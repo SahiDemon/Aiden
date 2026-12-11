@@ -30,19 +30,19 @@ body {
 .assistant-presence {
   position: absolute;
   inset: 0;
-  --aura: 97, 164, 255;
-  --aura-secondary: 82, 222, 237;
+  --aura: var(--aura-listening, 97, 164, 255);
+  --aura-secondary: var(--aura-listening-2, 82, 222, 237);
   /* The edge light itself is drawn by glow.js (WebGL); these vars only tint the capsule. */
 }
 
 .assistant-presence.state-thinking {
-  --aura: 128, 138, 255;
-  --aura-secondary: 135, 185, 255;
+  --aura: var(--aura-thinking, 128, 138, 255);
+  --aura-secondary: var(--aura-thinking-2, 135, 185, 255);
 }
 
 .assistant-presence.state-replying {
-  --aura: 78, 188, 255;
-  --aura-secondary: 91, 238, 214;
+  --aura: var(--aura-replying, 78, 188, 255);
+  --aura-secondary: var(--aura-replying-2, 91, 238, 214);
 }
 
 /* ---------- edge glow (glow.js) ---------- */
@@ -223,7 +223,7 @@ body {
   padding: 14px 18px 14px 14px;
   border: 1px solid rgba(var(--aura), 0.36);
   border-radius: 22px;
-  background: linear-gradient(135deg, rgba(15, 27, 46, 0.96), rgba(12, 19, 34, 0.94));
+  background: linear-gradient(135deg, var(--capsule-top, rgba(15, 27, 46, 0.96)), var(--capsule-bottom, rgba(12, 19, 34, 0.94)));
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42), 0 0 24px rgba(var(--aura), 0.12);
 }
 
@@ -373,3 +373,20 @@ body.demo::after {
 
 body.demo::before { left: 7%; top: 9%; width: 46%; height: 58%; }
 body.demo::after { left: 48%; top: 30%; width: 42%; height: 52%; }
+
+/* ---------- theme tiles + Phoenix text tints (Blue keeps the literals above) ---------- */
+#tile stop:first-child { stop-color: var(--emblem-tile-top, #1b2140); }
+#tile stop:last-child { stop-color: var(--emblem-tile-bottom, #0a0d1c); }
+
+[data-theme="phoenix"] .voice-emblem { color: #ffd9b8; }
+[data-theme="phoenix"] .voice-heading { color: #fff0e4; }
+[data-theme="phoenix"] .voice-transcript { color: #fff3ea; }
+[data-theme="phoenix"] .voice-prompt { color: #d2b4a2; }
+[data-theme="phoenix"] .spoken-word { color: #c9ad9b; }
+[data-theme="phoenix"] .spoken-word.spoken { color: #f0d9c8; }
+[data-theme="phoenix"] .spoken-word.current {
+  color: #ffd28a;
+  background: rgba(255, 170, 60, 0.12);
+  box-shadow: 0 0 0 2px rgba(255, 170, 60, 0.12);
+  text-shadow: 0 0 12px rgba(255, 160, 60, 0.65);
+}

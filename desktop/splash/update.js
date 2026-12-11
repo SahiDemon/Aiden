@@ -176,6 +176,12 @@
       p: Math.random() * Math.PI * 2,
     }))
   }
+  let moteColor = '#a6edff'
+  const readMoteColor = () => {
+    moteColor = getComputedStyle(document.documentElement).getPropertyValue('--accent-hi').trim() || moteColor
+  }
+  readMoteColor()
+  if (window.AidenTheme) window.AidenTheme.onChange(readMoteColor)
   const tick = (t) => {
     const w = canvas.clientWidth
     const h = canvas.clientHeight
@@ -189,10 +195,12 @@
       }
       const twinkle = 0.55 + 0.45 * Math.sin(t / 700 + m.p)
       ctx.beginPath()
-      ctx.fillStyle = `rgba(226, 196, 134, ${m.a * twinkle})`
+      ctx.globalAlpha = m.a * twinkle
+      ctx.fillStyle = moteColor
       ctx.arc(m.x + Math.sin(t / 1500 + m.p) * 6, m.y, m.r, 0, Math.PI * 2)
       ctx.fill()
     }
+    ctx.globalAlpha = 1
     window.requestAnimationFrame(tick)
   }
   resize()

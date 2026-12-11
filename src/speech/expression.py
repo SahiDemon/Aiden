@@ -463,7 +463,12 @@ def ensure_expression(
 
 def expressionize(text: str, mood: str = "neutral", *, tone: Optional[str] = None,
                   rng: Optional[random.Random] = None) -> str:
-    """Add a style prefix and one fitting tag to each sentence of code-made text."""
+    """Add a style prefix and one fitting tag to each sentence of code-made text.
+
+    The same line in the same mood always gets the same tags, so its spoken clip has one cache key and is
+    generated once instead of once per random tag."""
+    if rng is None:
+        rng = random.Random(f"{mood}|{tone or ''}|{text}")
     return ensure_expression(text, tone, mood, rng=rng)
 
 
@@ -501,3 +506,17 @@ def startup_greeting(user_name: str = "", hour: Optional[int] = None, rng=None) 
     line = rng.choice(_GREETINGS[part])
     name = f", {user_name}" if user_name and rng.random() < 0.25 else ""
     return line.replace("{name}", name)
+
+
+def greeting_lines(hour: Optional[int] = None) -> list:
+    """Every startup greeting (without a name), this part of the day first, so they can be cached ahead."""
+    import datetime as _dt
+    order = ("morning", "afternoon", "evening", "night")
+    hour = _dt.datetime.now().hour if hour is None else hour
+    part = ("morning" if 5 <= hour < 12 else "afternoon" if 12 <= hour < 17
+            else "evening" if 17 <= hour < 22 else "night")
+    start = order.index(part)
+    lines = []
+    for name in order[start:] + order[:start]:
+        lines.extend(line.replace("{name}", "") for line in _GREETINGS[name])
+    return lines

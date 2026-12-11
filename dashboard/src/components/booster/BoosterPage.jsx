@@ -640,7 +640,7 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
             <h1>{isActive ? 'PC is Boosted' : 'Game Booster & App Manager'}</h1>
             <p className="booster-hero-desc">
               {isActive
-                ? `${managedApps.length} app${managedApps.length === 1 ? '' : 's'} changed${lastApply ? ` of ${lastApply.rule_count} in the profile` : ''}${notRunning.length ? `; ${notRunning.length} profile app${notRunning.length === 1 ? ' wasn\'t' : 's weren\'t'} running, so nothing was needed` : ''}${session?.active_power_plan ? ` · ${session.active_power_plan} power` : ''}. Restore everything in one click when you finish.`
+                ? `${managedApps.length} app${managedApps.length === 1 ? '' : 's'} changed${session?.active_power_plan ? ` · ${session.active_power_plan} power` : ''}. Restore everything in one click when you finish.`
                 : 'Close or Super Sleep background apps before gaming, switch to High Performance power, and wake everything back up cleanly.'}
             </p>
 
@@ -694,7 +694,7 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
               className="booster-secondary-btn"
               onClick={handleCleanMemory}
               disabled={!connected || cleaning}
-              title="Clears Windows' cached memory and trims background apps (never the game you're in). Most of it is cache, so apps may reload pages. System-wide steps need Admin mode."
+              title={`Clears Windows' cached memory and trims background apps (never the game you're in). Most of it is cache, so apps may reload pages. System-wide steps need Admin mode.${status?.last_clean ? ` Last clean: ${status.last_clean.message}` : ''}`}
             >
               <Sparkles size={13} className={cleaning ? 'booster-spin' : ''} />
               {cleaning ? 'Cleaning…' : 'Clean memory'}
@@ -707,9 +707,6 @@ export default function BoosterPage({ connected, boosterUpdate, onActiveChange }
               <RefreshCw size={13} className={loading ? 'booster-spin' : ''} />
               Refresh apps
             </button>
-            {status?.last_clean && (
-              <small className="booster-clean-note">Last clean: {status.last_clean.message}</small>
-            )}
           </div>
         </section>
 

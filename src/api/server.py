@@ -325,8 +325,9 @@ async def health_check():
         pass
     
     try:
-        await get_redis_client()
-        services_health["redis"] = True
+        redis_client = await get_redis_client()
+        # Reachable only when the real Redis answers; otherwise Aiden runs on its local cache.
+        services_health["redis"] = not getattr(redis_client, "degraded", False)
     except Exception:
         pass
     

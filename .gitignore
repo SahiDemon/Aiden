@@ -76,6 +76,7 @@ coverage/
 *.temp
 *.pid
 /src/temp/
+/cache/
 .cache/
 .build-tmp/
 

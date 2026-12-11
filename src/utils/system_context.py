@@ -59,7 +59,7 @@ class SystemContextProvider:
                         logger.debug("Using cached installed apps from file")
                         try:
                             redis = await get_redis_client()
-                            await redis.set("system:installed_apps", json.dumps(cached_data), ex=self.CACHE_TTL)
+                            await redis.set("system:installed_apps", json.dumps(cached_data), ttl=self.CACHE_TTL)
                         except Exception:
                             pass
                         return cached_data
@@ -90,7 +90,7 @@ class SystemContextProvider:
         
         try:
             redis = await get_redis_client()
-            await redis.set("system:installed_apps", json.dumps(apps), ex=self.CACHE_TTL)
+            await redis.set("system:installed_apps", json.dumps(apps), ttl=self.CACHE_TTL)
         except Exception as e:
             logger.debug(f"Failed to cache apps in Redis: {e}")
         
@@ -188,6 +188,9 @@ class SystemContextProvider:
             
             try:
                 for lnk in glob.glob(os.path.join(start_path, "**", "*.lnk"), recursive=True):
+                    # The Startup folder holds autostart entries (scripts, helpers), not apps people open by name.
+                    if "\\startup\\" in lnk.replace("/", "\\").lower():
+                        continue
                     name = os.path.splitext(os.path.basename(lnk))[0]
                     shortcuts[name.lower()] = {
                         "display_name": name,
@@ -415,6 +418,12 @@ class SystemContextProvider:
         
         if app_name_lower in apps:
             return apps[app_name_lower]
+        
+        # "jellyfin" should find "Jellyfin Media Player" before any look-alike spelling does.
+        if len(app_name_lower) >= 3:
+            starts = [k for k in apps if k.startswith(app_name_lower + " ") or k.startswith(app_name_lower + "-")]
+            if starts:
+                return apps[min(starts, key=len)]
         
         from difflib import get_close_matches
         matches = get_close_matches(app_name_lower, apps.keys(), n=1, cutoff=0.6)

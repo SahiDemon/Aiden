@@ -40,7 +40,7 @@ module.exports = {
           foreground: "hsl(var(--muted-foreground))",
         },
         accent: {
-          DEFAULT: "hsl(var(--accent))",
+          DEFAULT: "hsl(var(--accent-soft))",
           foreground: "hsl(var(--accent-foreground))",
         },
         popover: {
@@ -53,11 +53,11 @@ module.exports = {
         },
         // Aiden custom colors
         aiden: {
-          blue: '#4c82f7',
-          'blue-dark': '#3d6fd6',
-          success: '#4ade80',
-          error: '#f87171',
-          warning: '#f7c94c',
+          blue: 'rgba(var(--accent-rgb), <alpha-value>)',
+          'blue-dark': 'color-mix(in srgb, var(--accent) 78%, #000)',
+          success: 'rgba(var(--positive-rgb), <alpha-value>)',
+          error: 'rgba(var(--danger-rgb), <alpha-value>)',
+          warning: 'rgba(var(--warning-rgb), <alpha-value>)',
         },
       },
       borderRadius: {

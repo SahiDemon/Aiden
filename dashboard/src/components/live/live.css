@@ -6,7 +6,7 @@
   --lv-hair: color-mix(in srgb, var(--ink) 12%, transparent);
   --lv-hair-strong: color-mix(in srgb, var(--ink) 22%, transparent);
   --lv-soft: color-mix(in srgb, var(--amber) 15%, transparent);
-  --lv-live: #ff6a57;
+  --lv-live: var(--danger);
   --lv-stop: #c8382d;
   position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; isolation: isolate;
   background: var(--lv-bg); color: var(--ink);

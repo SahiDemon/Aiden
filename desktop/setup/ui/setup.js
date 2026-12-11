@@ -25,6 +25,24 @@
   const toast = $('toast')
   const chrome = document.querySelector('.chrome')
 
+  // Theme (Blue default; Phoenix when the saved desktop setting says so).
+  const themeColors = { accent: '#61a4ff', hi: '#a6edff', rgb: '97,164,255', spark: '#dff7ff' }
+  function readThemeColors() {
+    const css = getComputedStyle(document.documentElement)
+    const pick = (name, fallback) => css.getPropertyValue(name).trim() || fallback
+    themeColors.accent = pick('--accent', themeColors.accent)
+    themeColors.hi = pick('--accent-hi', themeColors.hi)
+    themeColors.rgb = pick('--accent-rgb', '97, 164, 255').replace(/\s+/g, '')
+    themeColors.spark = pick('--accent-hi', themeColors.spark)
+    if (typeof resetEdges === 'function') resetEdges()
+  }
+  function applyThemeName(name, surface) {
+    document.documentElement.setAttribute('data-theme', name === 'phoenix' ? 'phoenix' : 'blue')
+    if (surface === 'amoled') document.documentElement.setAttribute('data-surface', 'amoled')
+    else document.documentElement.removeAttribute('data-surface')
+    readThemeColors()
+  }
+
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const CIRC = 2 * Math.PI * 70
   const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)'
@@ -274,6 +292,10 @@
   let edgeHi = null
   let edgeLo = null
 
+  function resetEdges() {
+    edgeHi = edgeLo = null
+  }
+
   function resize() {
     const rect = canvas.getBoundingClientRect()
     W = rect.width
@@ -359,14 +381,14 @@
     if (!edgeHi) {
       const mk = (c) => {
         const g = ctx.createLinearGradient(0, 0, W, 0)
-        g.addColorStop(0, 'rgba(211,176,113,0)')
+        g.addColorStop(0, `rgba(${themeColors.rgb},0)`)
         g.addColorStop(0.18, c)
         g.addColorStop(0.82, c)
-        g.addColorStop(1, 'rgba(211,176,113,0)')
+        g.addColorStop(1, `rgba(${themeColors.rgb},0)`)
         return g
       }
-      edgeHi = mk('#ebd096')
-      edgeLo = mk('#d3b071')
+      edgeHi = mk(themeColors.hi)
+      edgeLo = mk(themeColors.accent)
     }
     const intro = clamp((age - 0.2) / 0.8)
     for (let line = 0; line < 7; line += 1) {
@@ -389,7 +411,7 @@
       const my = m.y * H + Math.sin(age * 1.6 + m.phase) * 8
       ctx.beginPath()
       ctx.arc(mx, my, m.r, 0, Math.PI * 2)
-      ctx.fillStyle = '#ebd096'
+      ctx.fillStyle = themeColors.hi
       ctx.globalAlpha = Math.max(0, Math.sin(Math.PI * (mx / W)) * 0.3 * intro)
       ctx.fill()
     }
@@ -403,7 +425,7 @@
         const dist = (1 - drag) / 2.2
         ctx.beginPath()
         ctx.arc(s.x + s.vx * dist, s.y + s.vy * dist, s.r * (0.6 + life * 0.6), 0, Math.PI * 2)
-        ctx.fillStyle = '#f6e3b4'
+        ctx.fillStyle = themeColors.spark
         ctx.globalAlpha = life * 0.9
         ctx.fill()
       }
@@ -731,6 +753,14 @@
   requestAnimationFrame(() =>
     requestAnimationFrame(async () => {
       warmAudio()
+      try {
+        const savedTheme = await invoke('setup_theme')
+        let savedSurface = 'normal'
+        try { savedSurface = await invoke('setup_surface') } catch { /* keep normal */ }
+        applyThemeName(savedTheme, savedSurface)
+      } catch {
+        // keep Blue
+      }
       await win('show')
       await win('set_focus')
       requestAnimationFrame(frame)

@@ -212,7 +212,7 @@ describe('BoosterPage', () => {
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('reload pages'), expect.anything())
   })
 
-  test('boosted banner is honest about apps that were not running and offers Apply changes', async () => {
+  test('boosted banner stays short, hides apps that were not running, and offers Apply changes', async () => {
     api.getBoosterStatus.mockResolvedValue({
       active: true,
       active_profile_id: 'gaming',
@@ -246,9 +246,9 @@ describe('BoosterPage', () => {
     })
     await flush()
 
-    expect(container.textContent).toContain('2 apps changed of 17 in the profile')
-    expect(container.textContent).toContain("15 profile apps weren't running")
-    expect(container.textContent).toContain('App 3')
+    expect(container.textContent).toContain('2 apps changed')
+    expect(container.textContent).not.toContain("weren't running")
+    expect(container.textContent).not.toContain('App 3')
     const apply = findButton(/^Apply changes \(1\)$/)
     expect(apply).toBeTruthy()
     await act(async () => {
@@ -340,7 +340,7 @@ describe('BoosterPage', () => {
     expect(container.textContent).not.toContain('Admin mode off')
   })
 
-  test('boost summary explains power plan, protected apps and memory clean results', async () => {
+  test('boost summary only shows what needs attention: protected apps, not the power plan or memory text', async () => {
     api.getBoosterStatus.mockResolvedValue({
       active: true, active_profile_id: 'gaming', elevated: true,
       session: {
@@ -360,8 +360,8 @@ describe('BoosterPage', () => {
     })
     await flush()
     expect(container.textContent).toContain('Skipped on purpose (protected): explorer.exe')
-    expect(container.textContent).toContain('switched to High performance')
-    expect(container.textContent).toContain('Freed about 1.2 GB')
+    expect(container.textContent).not.toContain('switched to High performance')
+    expect(container.textContent).not.toContain('Freed about 1.2 GB')
   })
 
   const activeStatus = (extra = {}) => ({

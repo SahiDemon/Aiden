@@ -37,8 +37,11 @@
   let startupStarted = false // module flag: the entrance is attempted once per page lifetime
   let startupToken = 0
   let startupWatchdog = null
+  let greetingSpeaking = false // the startup greeting (music + voice) is playing
+  let greetingHold = false // the entrance finished first, so the speaking glow carries on until the greeting ends
+  let entrancePending = false // the entrance has been asked for and has not finished: nothing may cut it short
   const EXIT_SAFETY_MS = 450 // extra wait if glow.js never reports the exit as finished
-  const STARTUP_SHOW_RETRIES = 40 // x500 ms: waits out the launch splash screen
+  const STARTUP_SHOW_RETRIES = 10 // x500 ms: the overlay window may still be creating itself
 
   let overlayState = 'idle' // idle | listening | thinking | replying
   let sessionActive = false
@@ -67,6 +70,7 @@
       canvas: glowCanvas,
       fallback: glowFallbackEl,
       extras: entrance,
+      theme: window.AidenTheme ? window.AidenTheme.current() : 'blue',
       onEnd: () => finishStartup(),
       onLeft: () => finishExit(),
     })
@@ -75,6 +79,7 @@
     console.warn('[aiden-overlay] glow disabled:', err)
     glow = null
   }
+  if (glow && window.AidenTheme) window.AidenTheme.onChange((name) => glow && glow.setTheme(name))
 
   function computeCaptions(displayText, wordList) {
     const text = displayText || ''
@@ -139,7 +144,8 @@
       clearTimeout(hideTimer)
       hideTimer = null
     }
-    return invoke('desktop_overlay_show')
+    // While the startup greeting plays the splash still owns the launch, so the overlay may not wait for it.
+    return invoke('desktop_overlay_show', { startup: greetingSpeaking })
   }
 
   function cancelStartupPending() {
@@ -156,6 +162,9 @@
       void raiseOverlay()
       return
     }
+    // The greeting's own speech arrives while the entrance is still starting up. The entrance owns the
+    // screen until it ends, then hands over to the speaking glow (see endEntrance / finishStartup).
+    if (entrancePending) return
     cancelStartupPending()
     const previous = phase
     void raiseOverlay()
@@ -198,7 +207,25 @@
     }
     if (phase !== 'startup') return
     phase = 'hidden'
+    entrancePending = false
+    if (greetingSpeaking || overlayState !== 'idle') {
+      // The entrance is shorter than the music and the greeting: hand over to the speaking glow.
+      if (overlayState === 'idle') {
+        greetingHold = true
+        changeStage('replying')
+      } else {
+        changeStage(overlayState)
+      }
+      return
+    }
     void invoke('desktop_overlay_hide')
+  }
+
+  // The entrance did not play (disabled, no window, or a voice session got there first): let any voice
+  // state that was waiting for it show now.
+  function endEntrance() {
+    entrancePending = false
+    if (overlayState !== 'idle' && phase === 'hidden') activate()
   }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -206,7 +233,7 @@
   // Startup entrance: once per Aiden launch, at the first successful backend websocket
   // connect. Reconnects (and backend restarts) never replay it.
   async function playStartup() {
-    if (!glow || phase !== 'hidden') return // a voice session is already on screen
+    if (!glow || phase !== 'hidden') { endEntrance(); return } // a voice session is already on screen
     const token = (startupToken += 1)
     const stale = () => token !== startupToken || phase !== 'hidden'
 
@@ -216,24 +243,29 @@
     } catch {
       // keep defaults (animation on)
     }
-    if (settings && (settings.show_startup_animation === false || settings.show_voice_overlay === false)) return
+    if (settings && (settings.show_startup_animation === false || settings.show_voice_overlay === false)) {
+      endEntrance()
+      return
+    }
 
-    // desktop_overlay_show returns false while the launch splash is still up: wait it out.
+    // The startup entrance plays while Aiden is starting, so it does not wait for the splash screen.
+    // (false still means the overlay is switched off or its window is missing; retry briefly.)
     // null means "not running inside Tauri" (browser preview), which is fine.
     let shown = false
     for (let i = 0; i < STARTUP_SHOW_RETRIES && !shown; i += 1) {
-      if (stale()) return
+      if (stale()) { endEntrance(); return }
       let result = null
       try {
-        result = await invoke('desktop_overlay_show')
+        result = await invoke('desktop_overlay_show', { startup: true })
       } catch {
+        endEntrance()
         return
       }
       if (result === false) await sleep(500)
       else shown = true
     }
-    if (!shown) return
-    if (stale()) return // a voice session took over while the window was being raised
+    if (!shown) { endEntrance(); return }
+    if (stale()) { endEntrance(); return } // something else took the screen while the window was being raised
 
     phase = 'startup'
     summon = false
@@ -248,10 +280,27 @@
     }, glow.durations.startup + 2500)
   }
 
+  // The entrance belongs to the startup greeting: it starts when the greeting does (the backend plays the
+  // startup music and speaks at that same moment) and the speaking glow carries it until the greeting ends.
+  function onGreeting(state) {
+    if (state === 'speaking') {
+      greetingSpeaking = true
+      if (!startupStarted) {
+        startupStarted = true
+        entrancePending = true
+        void playStartup()
+      }
+    } else if (state === 'done') {
+      greetingSpeaking = false
+      if (greetingHold) {
+        greetingHold = false
+        changeStage('idle')
+      }
+    }
+  }
+
   function onBackendConnected() {
-    if (startupStarted) return
-    startupStarted = true
-    void playStartup()
+    // Connecting alone starts nothing; the greeting event does (see onGreeting).
   }
 
   function changeStage(stage) {
@@ -280,6 +329,18 @@
           userInput = typeof data.data?.text === 'string' ? data.data.text : ''
           render()
         }
+        break
+      }
+
+      case 'startup_greeting': {
+        onGreeting(data.data?.state)
+        break
+      }
+
+      case 'startup_status':
+      case 'startup_stage': {
+        // A snapshot on connect: the greeting may already be playing.
+        if (data.data?.greeting?.state === 'speaking') onGreeting('speaking')
         break
       }
 

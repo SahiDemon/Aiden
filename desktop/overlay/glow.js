@@ -25,6 +25,9 @@
     ember:  { c0: [0.32, 0.015, 0.0],  c1: [0.92, 0.20, 0.02], c2: [1.00, 0.58, 0.10], c3: [1.00, 0.93, 0.62], tint: [0.03, 0.002, 0.0],    css: ['#520400', '#eb3305', '#ff941a', '#ffed9e'] },
     violet: { c0: [0.16, 0.03, 0.34],  c1: [0.36, 0.22, 1.00], c2: [0.62, 0.56, 1.00], c3: [0.92, 0.90, 1.00], tint: [0.012, 0.006, 0.03], css: ['#290857', '#5c38ff', '#9e8fff', '#ebe6ff'] },
     aqua:   { c0: [0.00, 0.20, 0.30],  c1: [0.00, 0.62, 0.96], c2: [0.22, 0.96, 0.90], c3: [0.88, 1.00, 0.97], tint: [0.003, 0.012, 0.03], css: ['#00334d', '#009ef5', '#38f5e6', '#e0fff7'] },
+    // Phoenix-only palettes (the Blue ones above are untouched)
+    smoulder: { c0: [0.24, 0.00, 0.05], c1: [0.80, 0.06, 0.20], c2: [1.00, 0.40, 0.42], c3: [1.00, 0.86, 0.80], tint: [0.025, 0.00, 0.006], css: ['#3d000d', '#cc0f33', '#ff666b', '#ffdbcc'] },
+    gold:     { c0: [0.36, 0.10, 0.00], c1: [1.00, 0.50, 0.04], c2: [1.00, 0.80, 0.24], c3: [1.00, 0.97, 0.84], tint: [0.03, 0.012, 0.00],  css: ['#5c1a00', '#ff800a', '#ffcc3d', '#fff7d6'] },
   }
 
   // Voice state -> glow character. period = breathing period (ms), amp = breathing
@@ -33,6 +36,13 @@
     listening: { palette: 'blue',   mul: 1.00, period: 3600, amp: 0.14, settle: 0.62 },
     thinking:  { palette: 'violet', mul: 0.90, period: 4500, amp: 0.09, settle: 0.58 },
     replying:  { palette: 'aqua',   mul: 1.14, period: 2600, amp: 0.20, settle: 0.70 },
+  }
+
+  // Theme -> which palette each voice state (and the startup entrance) uses.
+  // Blue is exactly what STATE_STYLE / the startup entrance always used.
+  const THEME_GLOW = {
+    blue:    { startup: 'blue',  listening: 'blue',     thinking: 'violet',   replying: 'aqua' },
+    phoenix: { startup: 'ember', listening: 'ember',    thinking: 'smoulder', replying: 'gold' },
   }
 
   const TUNING = {
@@ -251,6 +261,12 @@ void main(){
     const rmQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
     const isRM = () => qs.get('reduced') === '1' || Boolean(rmQuery && rmQuery.matches)
     const forcedPalette = PALETTES[qs.get('palette')] ? qs.get('palette') : null
+    let theme = THEME_GLOW[opts.theme] ? opts.theme : 'blue'
+
+    // palette for a state key ('startup' | 'listening' | 'thinking' | 'replying')
+    function palFor(key) {
+      return PALETTES[forcedPalette || THEME_GLOW[theme][key]]
+    }
 
     let gl = null
     let prog = null
@@ -272,7 +288,7 @@ void main(){
     let cw = 0, ch = 0
 
     const cur = {
-      pal: clonePalette(PALETTES[forcedPalette || STATE_STYLE.listening.palette]),
+      pal: clonePalette(palFor('listening')),
       mul: STATE_STYLE.listening.mul, period: STATE_STYLE.listening.period,
       amp: STATE_STYLE.listening.amp, settle: STATE_STYLE.listening.settle, phase: 0,
     }
@@ -366,7 +382,7 @@ void main(){
       let ex = null // { S, T, P, fade } for the extras layer
 
       if (mode === 'startup') {
-        P = clonePalette(PALETTES[forcedPalette || 'blue'])
+        P = clonePalette(palFor('startup'))
         S = startupState(T)
         if (rm) S = reduceState(S, 'startup', T, st)
         ex = { S, T, P, fade: 1 }
@@ -382,7 +398,7 @@ void main(){
           S.base = lerp(G.base, S.base, y)
           S.swAmp = lerp(G.swAmp, S.swAmp, y)
           S.dim = lerp(G.dim, 0, y)
-          ex = { S: G, T: gT, P: clonePalette(PALETTES[forcedPalette || 'blue']), fade: 1 - y }
+          ex = { S: G, T: gT, P: clonePalette(palFor('startup')), fade: 1 - y }
         }
       }
       return { S, P, ex, rm }
@@ -451,7 +467,7 @@ void main(){
 
     function easeStyle(dt) {
       const target = STATE_STYLE[visual] || STATE_STYLE.listening
-      const tp = PALETTES[forcedPalette || target.palette]
+      const tp = palFor(visual in STATE_STYLE ? visual : 'listening')
       const k = isRM() ? 1 : 1 - Math.exp(-dt / (TUNING.RETARGET_MS / 3))
       cur.pal.c0 = lerp3(cur.pal.c0, tp.c0, k)
       cur.pal.c1 = lerp3(cur.pal.c1, tp.c1, k)
@@ -468,7 +484,7 @@ void main(){
 
     function converging() {
       const target = STATE_STYLE[visual] || STATE_STYLE.listening
-      const tp = PALETTES[forcedPalette || target.palette]
+      const tp = palFor(visual in STATE_STYLE ? visual : 'listening')
       return Math.abs(cur.pal.c1[0] - tp.c1[0]) + Math.abs(cur.pal.c1[1] - tp.c1[1]) + Math.abs(cur.pal.c1[2] - tp.c1[2]) > 0.004 ||
         Math.abs(cur.mul - target.mul) > 0.003
     }
@@ -584,6 +600,20 @@ void main(){
       }
     }
 
+    // live theme change: retarget the palette (snap when nothing is animating)
+    function setTheme(name) {
+      if (!THEME_GLOW[name] || name === theme) return
+      theme = name
+      if (!running) {
+        Object.assign(cur.pal, clonePalette(palFor(visual)))
+      } else if (isRM()) {
+        easeStyle(0)
+        if (!rafId) draw()
+      } else {
+        schedule()
+      }
+    }
+
     function stop() { if (running) finish('stop') }
 
     // deterministic debug hook: render at master time ms
@@ -599,7 +629,7 @@ void main(){
       cur.phase = ((ms - 1100) / (STATE_STYLE[visual] || STATE_STYLE.listening).period) * Math.PI * 2
       easeStyle(0)
       const t = STATE_STYLE[visual]
-      const tp = PALETTES[forcedPalette || t.palette]
+      const tp = palFor(visual)
       Object.assign(cur.pal, clonePalette(tp))
       cur.mul = t.mul; cur.amp = t.amp; cur.settle = t.settle; cur.period = t.period
       cur.phase = ((ms - 1100) / t.period) * Math.PI * 2
@@ -612,7 +642,7 @@ void main(){
     sizeCanvas(true)
 
     return {
-      play, leave, stop, setVisual, seek, resume,
+      play, leave, stop, setVisual, setTheme, seek, resume,
       get running() { return running },
       get mode() { return mode },
       get leaving() { return leaving },
@@ -624,5 +654,5 @@ void main(){
     }
   }
 
-  window.AidenGlow = { create, PALETTES, STATE_STYLE, TUNING }
+  window.AidenGlow = { create, PALETTES, STATE_STYLE, THEME_GLOW, TUNING }
 })()

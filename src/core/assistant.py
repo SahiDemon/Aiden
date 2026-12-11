@@ -78,6 +78,52 @@ def _is_launch_request(user_text: str) -> bool:
     return True
 
 
+_WEB_OPEN_CMD_RE = re.compile(r"""^\s*start\s+""\s+"?https?://""", re.IGNORECASE)
+
+
+def _is_web_open_only(ai_response: Optional[Dict[str, Any]]) -> bool:
+    """True when the plan is nothing but one shell command that opens a web page."""
+    commands = (ai_response or {}).get("commands") or []
+    if len(commands) != 1:
+        return False
+    cmd = commands[0] or {}
+    if cmd.get("type") != "shell_command":
+        return False
+    return bool(_WEB_OPEN_CMD_RE.match(str((cmd.get("params") or {}).get("command", ""))))
+
+
+def _launch_request_target(user_text: str) -> str:
+    """The app name in an "open <name>" request, or ''."""
+    m = _LAUNCH_REQUEST_RE.match((user_text or "").strip())
+    return m.group(1).strip() if m else ""
+
+
+_OPEN_VERB_RE = re.compile(r"\b(?:open|launch|start|run)\b", re.IGNORECASE)
+_PLAY_VERB_RE = re.compile(r"\bplay(?:ing)?\b", re.IGNORECASE)
+
+
+def _repair_open_media_player(user_text: str, ai_response: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """"Open Jellyfin" means open the app. A bare play command (no title) for it is turned into a launch."""
+    text = user_text or ""
+    if not ai_response or not _OPEN_VERB_RE.search(text) or _PLAY_VERB_RE.search(text):
+        return ai_response
+    commands = list(ai_response.get("commands") or [])
+    changed = False
+    for index, cmd in enumerate(commands):
+        params = (cmd or {}).get("params") or {}
+        if (
+            (cmd or {}).get("type") == "media_control"
+            and str(params.get("action", "")).lower() in {"play", "resume", "play_pause"}
+            and not str(params.get("query") or "").strip()
+            and str(params.get("target", "")).lower() in {"jellyfin", "spotify"}
+        ):
+            commands[index] = {"type": "launch_app", "params": {"name": str(params["target"]).lower()}}
+            changed = True
+    if not changed:
+        return ai_response
+    return {**ai_response, "commands": commands}
+
+
 def _is_google_search_only(ai_response: Optional[Dict[str, Any]]) -> bool:
     """True when the plan is nothing but one Google search shell command."""
     commands = (ai_response or {}).get("commands") or []
@@ -1346,6 +1392,33 @@ class AidenAssistant:
                 )
 
             ai_response = self._maybe_apply_simple_fan_heuristic(user_text, ai_response)
+
+            # "Open Jellyfin" must launch the app, not send an empty play command to it.
+            if fast_plan is None:
+                ai_response = _repair_open_media_player(user_text, ai_response)
+
+            # "Open <name>" must open an installed app when there is one, not a website the model guessed.
+            if (
+                fast_plan is None
+                and _is_launch_request(user_text)
+                and _is_web_open_only(ai_response)
+            ):
+                target_name = _launch_request_target(user_text)
+                try:
+                    from src.utils.system_context import get_system_context
+
+                    installed = await get_system_context().find_app(target_name.lower()) if target_name else None
+                except Exception as exc:  # lookup problems must never block the normal plan
+                    logger.debug("Installed-app lookup failed: %s", exc)
+                    installed = None
+                if installed:
+                    label = installed.get("display_name") or target_name
+                    logger.warning("Launch request answered with a web page; launching installed app %r instead", label)
+                    ai_response = {
+                        **(ai_response or {}),
+                        "response": f"Opening {label}.",
+                        "commands": [{"type": "launch_app", "params": {"name": target_name}}],
+                    }
 
             # "Open <name>" must look at installed apps/games before falling back to a web search.
             if (

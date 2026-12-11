@@ -7,7 +7,7 @@ import React, { useEffect, useRef } from 'react'
 const GROUPS = { preparing: 'connecting', connecting: 'connecting', reconnecting: 'connecting', listening: 'listening', thinking: 'thinking', speaking: 'speaking' }
 const KEYS = ['idle', 'connecting', 'listening', 'thinking', 'speaking']
 const TAU = Math.PI * 2
-const FALLBACK = { accent: [211, 176, 113], hi: [227, 201, 145], bg: [23, 25, 20], ink: [240, 238, 230] }
+const FALLBACK = { accent: [97, 164, 255], hi: [166, 237, 255], bg: [12, 19, 34], ink: [238, 245, 255] }
 
 function parseColor(value, fallback) {
   const v = (value || '').trim()
@@ -105,8 +105,10 @@ export default function LiveOrb({ status = 'idle', muted = false, levelsRef, pul
     const drawStatic = (cx, cy, R, level, p, dimNow) => {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       const alpha = (0.55 + 0.45 * level) * dimNow * (p.muted ? 0.5 : 1)
-      const halo = ctx.createRadialGradient(cx, cy, R * 0.4, cx, cy, R * 2.1)
-      halo.addColorStop(0, rgba(palette.accent, 0.22 * alpha)); halo.addColorStop(1, rgba(palette.accent, 0))
+      // The halo must fade to nothing before the canvas edge, or it is cut flat into a visible box.
+      const haloR = Math.min(R * 2.1, Math.min(canvas.width, canvas.height) * 0.48)
+      const halo = ctx.createRadialGradient(cx, cy, R * 0.4, cx, cy, haloR)
+      halo.addColorStop(0, rgba(palette.accent, 0.15 * alpha)); halo.addColorStop(0.55, rgba(palette.accent, 0.04 * alpha)); halo.addColorStop(1, rgba(palette.accent, 0))
       ctx.fillStyle = halo; ctx.fillRect(0, 0, canvas.width, canvas.height)
       const body = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R * 1.15)
       body.addColorStop(0, rgba(palette.hi, alpha)); body.addColorStop(0.5, rgba(palette.accent, alpha)); body.addColorStop(1, rgba(palette.deep, alpha))
@@ -161,9 +163,11 @@ export default function LiveOrb({ status = 'idle', muted = false, levelsRef, pul
       ctx.clearRect(0, 0, canvas.width, canvas.height)
 
       // halo
-      const halo = ctx.createRadialGradient(cx, cy, r0 * 0.5, cx, cy, R * 2.3)
-      halo.addColorStop(0, rgba(palette.accent, (0.17 + 0.3 * live01 + 0.07 * breath) * dim))
-      halo.addColorStop(0.5, rgba(palette.accent, 0.05 * dim)); halo.addColorStop(1, rgba(palette.accent, 0))
+      // Keep the halo inside the canvas (see drawStatic) and a little calmer than before.
+      const haloR = Math.min(R * 2.3, Math.min(canvas.width, canvas.height) * 0.48)
+      const halo = ctx.createRadialGradient(cx, cy, r0 * 0.5, cx, cy, haloR)
+      halo.addColorStop(0, rgba(palette.accent, (0.12 + 0.2 * live01 + 0.05 * breath) * dim))
+      halo.addColorStop(0.5, rgba(palette.accent, 0.03 * dim)); halo.addColorStop(1, rgba(palette.accent, 0))
       ctx.fillStyle = halo; ctx.fillRect(0, 0, canvas.width, canvas.height)
 
       // listening ripples swell with the microphone level

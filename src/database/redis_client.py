@@ -2,15 +2,142 @@
 Redis Client for Context Management and Caching
 Handles conversation context, app paths cache, LLM response cache, and TTS audio cache
 """
+import asyncio
 import json
 import hashlib
+import time
 from typing import Optional, Dict, Any
 from redis import asyncio as aioredis
+from redis import exceptions as redis_exceptions
 
 from src.utils.config import get_settings
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+# Failures that mean "Redis cannot be reached right now" (as opposed to a bad command).
+_NETWORK_ERRORS = (
+    redis_exceptions.ConnectionError,
+    redis_exceptions.TimeoutError,
+    ConnectionError,
+    TimeoutError,
+    asyncio.TimeoutError,
+    OSError,
+)
+_RECOVERY_CHECK_SECONDS = 20
+
+
+class _MemoryStore:
+    """The few Redis calls Aiden uses, kept in this process, for while the real Redis cannot be reached.
+
+    Shared by every event loop. It is bounded, and keys expire like they do in Redis.
+    """
+
+    def __init__(self, max_entries: int = 512):
+        self._data: Dict[Any, tuple] = {}
+        self._max = max_entries
+
+    def _live(self, key):
+        entry = self._data.get(key)
+        if entry is None:
+            return None
+        if entry[1] is not None and entry[1] <= time.monotonic():
+            self._data.pop(key, None)
+            return None
+        return entry
+
+    def _put(self, key, value, ttl):
+        self._data.pop(key, None)
+        self._data[key] = (value, time.monotonic() + ttl if ttl else None)
+        while len(self._data) > self._max:
+            self._data.pop(next(iter(self._data)))
+
+    async def ping(self):
+        return True
+
+    async def get(self, key):
+        entry = self._live(key)
+        return entry[0] if entry else None
+
+    async def set(self, key, value, ex=None, **_):
+        self._put(key, value, ex)
+        return True
+
+    async def setex(self, key, ttl, value):
+        self._put(key, value, ttl)
+        return True
+
+    async def delete(self, *keys):
+        return sum(1 for key in keys if self._data.pop(key, None) is not None)
+
+    async def expire(self, key, ttl):
+        entry = self._live(key)
+        if not entry:
+            return False
+        self._put(key, entry[0], ttl)
+        return True
+
+    async def flushdb(self):
+        self._data.clear()
+        return True
+
+    async def dbsize(self):
+        return sum(1 for key in list(self._data) if self._live(key))
+
+    async def info(self, *_):
+        return {}
+
+    async def scan_iter(self, match=None, count=None):
+        import fnmatch
+
+        for key in list(self._data):
+            if self._live(key) and (match is None or fnmatch.fnmatch(str(key), match)):
+                yield key
+
+    async def close(self):
+        return None
+
+    aclose = close
+
+
+_memory_text = _MemoryStore()
+_memory_binary = _MemoryStore(max_entries=128)
+
+
+class _GuardedRedis:
+    """A Redis connection that never makes Aiden wait on a dead network.
+
+    Calls go to the real Redis. If one fails because Redis cannot be reached, the owner trips a breaker: from
+    then on every call is answered from the local store at once (no 5 second stall per call) until a
+    background check sees Redis answer again.
+    """
+
+    def __init__(self, owner, real, memory):
+        self._owner, self._real, self._memory = owner, real, memory
+
+    def __getattr__(self, name):
+        if name in ("close", "aclose"):
+            return getattr(self._real, name)
+
+        async def call(*args, **kwargs):
+            if self._owner.degraded:
+                return await getattr(self._memory, name)(*args, **kwargs)
+            try:
+                return await getattr(self._real, name)(*args, **kwargs)
+            except _NETWORK_ERRORS as exc:
+                self._owner._trip(exc)
+                return await getattr(self._memory, name)(*args, **kwargs)
+
+        return call
+
+    async def scan_iter(self, *args, **kwargs):
+        source = self._memory if self._owner.degraded else self._real
+        try:
+            async for key in source.scan_iter(*args, **kwargs):
+                yield key
+        except _NETWORK_ERRORS as exc:
+            self._owner._trip(exc)
 
 
 class RedisClient:
@@ -20,33 +147,67 @@ class RedisClient:
         self.settings = get_settings()
         self.client: Optional[aioredis.Redis] = None
         self.binary_client: Optional[aioredis.Redis] = None  # For binary data like audio
+        self.degraded = False  # True while Redis cannot be reached and the local store answers instead
+        self._recover_task: Optional[asyncio.Task] = None
+        self._real_client = None
         
     async def connect(self):
-        """Initialize Redis connection"""
+        """Initialize the Redis connection. An unreachable Redis is not fatal: Aiden carries on on a local store."""
+        real_text = await aioredis.from_url(
+            self.settings.redis.url,
+            decode_responses=True,  # Decode text responses
+            socket_timeout=self.settings.redis.socket_timeout,
+            socket_connect_timeout=self.settings.redis.socket_connect_timeout,
+            socket_keepalive=True,  # a hosted Redis closes idle connections; keep them alive
+            health_check_interval=30,  # and test one before it is used after a quiet spell
+            retry_on_timeout=True,
+        )
+        real_binary = await aioredis.from_url(
+            self.settings.redis.url,
+            decode_responses=False,  # Keep binary data as bytes
+            socket_timeout=self.settings.redis.socket_timeout,
+            socket_connect_timeout=self.settings.redis.socket_connect_timeout,
+            socket_keepalive=True,
+            health_check_interval=30,
+            retry_on_timeout=True,
+        )
+        self._real_client = real_text
+        self.client = _GuardedRedis(self, real_text, _memory_text)
+        self.binary_client = _GuardedRedis(self, real_binary, _memory_binary)
         try:
-            self.client = await aioredis.from_url(
-                self.settings.redis.url,
-                decode_responses=True,  # Decode text responses
-                socket_timeout=self.settings.redis.socket_timeout,
-                socket_connect_timeout=self.settings.redis.socket_connect_timeout
-            )
-            
-            self.binary_client = await aioredis.from_url(
-                self.settings.redis.url,
-                decode_responses=False,  # Keep binary data as bytes
-                socket_timeout=self.settings.redis.socket_timeout,
-                socket_connect_timeout=self.settings.redis.socket_connect_timeout
-            )
-            
-            await self.client.ping()
+            await real_text.ping()
             logger.info("Connected to Redis successfully")
-            
-        except Exception as e:
-            logger.error(f"Failed to connect to Redis: {e}")
+        except _NETWORK_ERRORS as exc:
+            self._trip(exc)
+
+    def _trip(self, exc: BaseException):
+        """Redis cannot be reached: answer from the local store and check in the background until it is back."""
+        if self.degraded:
+            return
+        self.degraded = True
+        logger.warning("Redis unreachable (%s); using the local cache until it is back", exc)
+        try:
+            self._recover_task = asyncio.get_running_loop().create_task(self._recover())
+        except RuntimeError:
+            self.degraded = False  # no running loop to check from; the next call will try the real Redis
+
+    async def _recover(self):
+        try:
+            while self.degraded:
+                await asyncio.sleep(_RECOVERY_CHECK_SECONDS)
+                try:
+                    await asyncio.wait_for(self._real_client.ping(), timeout=3)
+                except Exception:
+                    continue
+                self.degraded = False
+                logger.info("Redis is reachable again; back to the shared cache")
+        except asyncio.CancelledError:
             raise
-    
+
     async def disconnect(self):
         """Close Redis connection"""
+        if self._recover_task:
+            self._recover_task.cancel()
         if self.client:
             await self.client.close()
         if self.binary_client:

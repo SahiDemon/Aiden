@@ -9,6 +9,7 @@ import SystemStats from './components/system/SystemStats'
 import SmartDeviceCard from './components/smart-home/SmartDeviceCard'
 import BoosterCard from './components/booster/BoosterCard'
 import useWebSocket from './hooks/useWebSocket'
+import { applyTheme, applySurface } from './hooks/useTheme'
 import api from './lib/api'
 import {
   DEFAULT_DESKTOP_SETTINGS,
@@ -74,7 +75,11 @@ function App() {
       ensureBackendOrigin().catch(() => null),
     ]).then(([saved, info]) => {
       if (!active) return
-      if (saved) setDesktopSettings((prev) => ({ ...prev, ...saved }))
+      if (saved) {
+        setDesktopSettings((prev) => ({ ...prev, ...saved }))
+        if (saved.theme) applyTheme(saved.theme, { persist: false })
+        if (saved.surface) applySurface(saved.surface, { persist: false })
+      }
       if (info && typeof info.maximized === 'boolean') setMaximized(info.maximized)
     })
 
@@ -89,6 +94,8 @@ function App() {
         setMaximized(detail.maximized)
       } else if (detail.type === 'settings-updated' && detail.settings) {
         setDesktopSettings((prev) => ({ ...prev, ...detail.settings }))
+        if (detail.settings.theme) applyTheme(detail.settings.theme, { persist: false })
+        if (detail.settings.surface) applySurface(detail.settings.surface, { persist: false })
       } else if (detail.type === 'tray-notice' && detail.message && notificationsRef.current) {
         if (detail.level === 'error') toast.error(detail.message)
         else toast.success(detail.message)
