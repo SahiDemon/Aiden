@@ -1,18 +1,18 @@
 /* =====================================================================
    Aiden unified colour themes: Blue (default, the overlay blue) and Phoenix
-   (warm fire). Shared by the overlay, splash, update window, setup app and
+   (warm fire), plus an independent AMOLED black surface. Shared by the overlay, splash, update window, setup app and
    the dashboard. dashboard/src/index.css repeats these declarations (the
    dashboard cannot import outside src/); themeTokens.test.js fails on drift,
    and setup/ui/theme.css is a committed copy checked by a Rust test.
    ===================================================================== */
 :root,
 :root[data-theme="blue"] {
-  --app-bg: #0c1322; --app-bg-rgb: 12, 19, 34;
-  --nav-bg: #0f1b2e; --panel-bg: #0f1b2e;
-  --subtle-bg: #13213a; --control-bg: #1b2140; --hover-bg: #26305a;
-  --theme-line: #2a3a5c; --line: #1f2c48;
-  --text: #eef5ff;
-  --text-quiet: #a4b5d0; --quiet-rgb: 164, 181, 208;
+  --app-bg: #070b14; --app-bg-rgb: 7, 11, 20;
+  --nav-bg: #090e19; --panel-bg: #0a101c;
+  --subtle-bg: #0d1523; --control-bg: #121c30; --hover-bg: #1a2845;
+  --theme-line: #20314f; --line: #16213a;
+  --text: #e9f1ff;
+  --text-quiet: #8fa3c4; --quiet-rgb: 143, 163, 196;
   --accent: #61a4ff; --accent-rgb: 97, 164, 255;
   --accent-hi: #a6edff; --accent-2: #4cd9ff; --accent-3: #9e8fff;
   --on-accent: #0a0d1c;
@@ -22,18 +22,18 @@
   --aura-listening: 97, 164, 255; --aura-listening-2: 82, 222, 237;
   --aura-thinking: 128, 138, 255; --aura-thinking-2: 135, 185, 255;
   --aura-replying: 78, 188, 255; --aura-replying-2: 91, 238, 214;
-  --capsule-top: rgba(15, 27, 46, 0.96); --capsule-bottom: rgba(12, 19, 34, 0.94);
-  --emblem-tile-top: #1b2140; --emblem-tile-bottom: #0a0d1c;
+  --capsule-top: rgba(10, 16, 28, 0.96); --capsule-bottom: rgba(7, 11, 20, 0.94);
+  --emblem-tile-top: #121c30; --emblem-tile-bottom: #05080f;
   --mark: var(--accent-hi);
 }
 
 :root[data-theme="phoenix"] {
-  --app-bg: #120c0a; --app-bg-rgb: 18, 12, 10;
-  --nav-bg: #170f0c; --panel-bg: #180f0c;
-  --subtle-bg: #1e1410; --control-bg: #2a1a13; --hover-bg: #3a2418;
-  --theme-line: #3d2619; --line: #33211a;
+  --app-bg: #0d0807; --app-bg-rgb: 13, 8, 7;
+  --nav-bg: #100a08; --panel-bg: #110b09;
+  --subtle-bg: #160f0c; --control-bg: #1f1410; --hover-bg: #2c1c14;
+  --theme-line: #3a2418; --line: #26170f;
   --text: #fbefe6;
-  --text-quiet: #bfa596; --quiet-rgb: 191, 165, 150;
+  --text-quiet: #b49a8b; --quiet-rgb: 180, 154, 139;
   --accent: #ff8a2a; --accent-rgb: 255, 138, 42;
   --accent-hi: #ffb35c; --accent-2: #ffc94a; --accent-3: #e8361a;
   --on-accent: #1a0d07;
@@ -43,7 +43,20 @@
   --aura-listening: 255, 122, 48; --aura-listening-2: 255, 186, 92;
   --aura-thinking: 232, 72, 92; --aura-thinking-2: 255, 140, 120;
   --aura-replying: 255, 196, 64; --aura-replying-2: 255, 232, 150;
-  --capsule-top: rgba(38, 18, 11, 0.96); --capsule-bottom: rgba(24, 11, 8, 0.94);
-  --emblem-tile-top: #2b150c; --emblem-tile-bottom: #120705;
+  --capsule-top: rgba(17, 11, 9, 0.96); --capsule-bottom: rgba(13, 8, 7, 0.94);
+  --emblem-tile-top: #1e110a; --emblem-tile-bottom: #090403;
   --mark: var(--accent-2);
+}
+
+/* AMOLED surface: independent of the theme (data-surface on <html>). Surfaces go true black and
+   neutral grey; every accent variable still comes from data-theme above. Must stay last. */
+:root[data-surface="amoled"] {
+  --app-bg: #000000; --app-bg-rgb: 0, 0, 0;
+  --nav-bg: #000000; --panel-bg: #000000;
+  --subtle-bg: #08080a; --control-bg: #101012; --hover-bg: #19191d;
+  --theme-line: #26262b; --line: #17171a;
+  --text: #f3f3f5;
+  --text-quiet: #8b8b94; --quiet-rgb: 139, 139, 148;
+  --capsule-top: rgba(0, 0, 0, 0.96); --capsule-bottom: rgba(0, 0, 0, 0.94);
+  --emblem-tile-top: #101012; --emblem-tile-bottom: #000000;
 }

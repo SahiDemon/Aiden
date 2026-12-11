@@ -29,7 +29,7 @@ import PasskeyPanel from './PasskeyPanel'
 import ApplicationSettingsPanel from './ApplicationSettingsPanel'
 import api from '../../lib/api'
 import { isDesktopApp } from '../../lib/desktop'
-import useTheme, { themes } from '../../hooks/useTheme'
+import useTheme, { themes, surfaces } from '../../hooks/useTheme'
 
 const sections = [
   { id: 'appearance', label: 'Appearance' },
@@ -128,7 +128,7 @@ const SettingsDialog = ({ open, onOpenChange, initialSection, onDesktopSettingsC
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [activeSection, setActiveSection] = useState(initialSection || 'appearance')
-  const { theme, setTheme } = useTheme()
+  const { theme, setTheme, surface, setSurface } = useTheme()
   const [loadError, setLoadError] = useState('')
   const [search, setSearch] = useState('')
   const [providerModels, setProviderModels] = useState({})
@@ -307,6 +307,18 @@ const SettingsDialog = ({ open, onOpenChange, initialSection, onDesktopSettingsC
                         <div style={{ background: option.colors[1] }} /><span style={{ background: `linear-gradient(90deg, ${option.colors[2]}, ${option.colors[3]})` }} /><i style={{ background: option.colors[1], boxShadow: `inset 0 0 0 1px ${option.colors[2]}55` }} />
                       </div><strong>{option.name}</strong><small>{option.description}</small><span className="theme-selection">{theme === option.id ? 'Selected' : 'Choose theme'}</span>
                     </button>)}
+                  </div>
+                  <h3 className="surface-heading" id="surface-heading">Surface</h3>
+                  <div className="theme-options surface-options" role="group" aria-labelledby="surface-heading">
+                    {surfaces.map(option => {
+                      const accent = (themes.find(item => item.id === theme) || themes[0]).colors
+                      const colors = option.id === 'amoled' ? ['#000000', '#101012', accent[2], accent[3], '#000000'] : accent
+                      return <button key={option.id} className={surface === option.id ? 'theme-option selected' : 'theme-option'} aria-pressed={surface === option.id} onClick={() => setSurface(option.id)}>
+                        <div className="theme-preview" style={{ background: colors[0], boxShadow: `inset 0 0 22px ${colors[2]}33, inset 0 0 0 1px ${option.id === 'amoled' ? '#26262b' : 'transparent'}` }}>
+                          <div style={{ background: colors[1] }} /><span style={{ background: `linear-gradient(90deg, ${colors[2]}, ${colors[3]})` }} /><i style={{ background: colors[1], boxShadow: `inset 0 0 0 1px ${colors[2]}55` }} />
+                        </div><strong>{option.name}</strong><small>{option.description}</small><span className="theme-selection">{surface === option.id ? 'Selected' : 'Choose surface'}</span>
+                      </button>
+                    })}
                   </div>
                   <div className="appearance-note"><MonitorIcon /><div><strong>Just right on every screen.</strong><p>{isDesktopApp() ? 'The theme applies immediately in every Aiden window, including the voice overlay. It won’t change your PC, voice, or AI settings.' : 'The theme applies immediately and is saved on this browser. It won’t change your PC, voice, or AI settings.'}</p></div></div>
                 </section>

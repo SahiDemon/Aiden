@@ -9,12 +9,12 @@
 /* Theme tokens: keep identical to desktop/shared/theme.css (themeTokens.test.js checks). */
 :root,
 :root[data-theme="blue"] {
-  --app-bg: #0c1322; --app-bg-rgb: 12, 19, 34;
-  --nav-bg: #0f1b2e; --panel-bg: #0f1b2e;
-  --subtle-bg: #13213a; --control-bg: #1b2140; --hover-bg: #26305a;
-  --theme-line: #2a3a5c; --line: #1f2c48;
-  --text: #eef5ff;
-  --text-quiet: #a4b5d0; --quiet-rgb: 164, 181, 208;
+  --app-bg: #070b14; --app-bg-rgb: 7, 11, 20;
+  --nav-bg: #090e19; --panel-bg: #0a101c;
+  --subtle-bg: #0d1523; --control-bg: #121c30; --hover-bg: #1a2845;
+  --theme-line: #20314f; --line: #16213a;
+  --text: #e9f1ff;
+  --text-quiet: #8fa3c4; --quiet-rgb: 143, 163, 196;
   --accent: #61a4ff; --accent-rgb: 97, 164, 255;
   --accent-hi: #a6edff; --accent-2: #4cd9ff; --accent-3: #9e8fff;
   --on-accent: #0a0d1c;
@@ -24,22 +24,22 @@
   --aura-listening: 97, 164, 255; --aura-listening-2: 82, 222, 237;
   --aura-thinking: 128, 138, 255; --aura-thinking-2: 135, 185, 255;
   --aura-replying: 78, 188, 255; --aura-replying-2: 91, 238, 214;
-  --capsule-top: rgba(15, 27, 46, 0.96); --capsule-bottom: rgba(12, 19, 34, 0.94);
-  --emblem-tile-top: #1b2140; --emblem-tile-bottom: #0a0d1c;
+  --capsule-top: rgba(10, 16, 28, 0.96); --capsule-bottom: rgba(7, 11, 20, 0.94);
+  --emblem-tile-top: #121c30; --emblem-tile-bottom: #05080f;
   --mark: var(--accent-hi);
-  --background: 221 48% 9%; --foreground: 215 100% 97%; --card: 217 51% 12%; --card-foreground: 215 100% 97%;
-  --popover: 217 51% 12%; --popover-foreground: 215 100% 97%; --primary: 215 100% 69%; --primary-foreground: 230 47% 7%;
-  --secondary: 230 41% 18%; --secondary-foreground: 215 100% 97%; --muted: 230 41% 18%; --muted-foreground: 217 32% 73%;
-  --accent-soft: 228 41% 25%; --accent-foreground: 215 100% 97%; --destructive: 351 100% 71%; --destructive-foreground: 215 100% 97%;
-  --border: 221 37% 26%; --input: 221 37% 26%; --ring: 215 100% 69%;
+  --background: 222 48% 5%; --foreground: 218 100% 96%; --card: 220 47% 7%; --card-foreground: 218 100% 96%;
+  --popover: 220 47% 7%; --popover-foreground: 218 100% 96%; --primary: 215 100% 69%; --primary-foreground: 230 47% 7%;
+  --secondary: 220 45% 13%; --secondary-foreground: 218 100% 96%; --muted: 220 45% 13%; --muted-foreground: 217 31% 66%;
+  --accent-soft: 220 45% 19%; --accent-foreground: 218 100% 96%; --destructive: 351 100% 71%; --destructive-foreground: 218 100% 96%;
+  --border: 218 42% 22%; --input: 218 42% 22%; --ring: 215 100% 69%;
 }
 :root[data-theme="phoenix"] {
-  --app-bg: #120c0a; --app-bg-rgb: 18, 12, 10;
-  --nav-bg: #170f0c; --panel-bg: #180f0c;
-  --subtle-bg: #1e1410; --control-bg: #2a1a13; --hover-bg: #3a2418;
-  --theme-line: #3d2619; --line: #33211a;
+  --app-bg: #0d0807; --app-bg-rgb: 13, 8, 7;
+  --nav-bg: #100a08; --panel-bg: #110b09;
+  --subtle-bg: #160f0c; --control-bg: #1f1410; --hover-bg: #2c1c14;
+  --theme-line: #3a2418; --line: #26170f;
   --text: #fbefe6;
-  --text-quiet: #bfa596; --quiet-rgb: 191, 165, 150;
+  --text-quiet: #b49a8b; --quiet-rgb: 180, 154, 139;
   --accent: #ff8a2a; --accent-rgb: 255, 138, 42;
   --accent-hi: #ffb35c; --accent-2: #ffc94a; --accent-3: #e8361a;
   --on-accent: #1a0d07;
@@ -49,14 +49,31 @@
   --aura-listening: 255, 122, 48; --aura-listening-2: 255, 186, 92;
   --aura-thinking: 232, 72, 92; --aura-thinking-2: 255, 140, 120;
   --aura-replying: 255, 196, 64; --aura-replying-2: 255, 232, 150;
-  --capsule-top: rgba(38, 18, 11, 0.96); --capsule-bottom: rgba(24, 11, 8, 0.94);
-  --emblem-tile-top: #2b150c; --emblem-tile-bottom: #120705;
+  --capsule-top: rgba(17, 11, 9, 0.96); --capsule-bottom: rgba(13, 8, 7, 0.94);
+  --emblem-tile-top: #1e110a; --emblem-tile-bottom: #090403;
   --mark: var(--accent-2);
-  --background: 15 29% 6%; --foreground: 26 72% 94%; --card: 15 33% 7%; --card-foreground: 26 72% 94%;
-  --popover: 17 30% 9%; --popover-foreground: 26 72% 94%; --primary: 27 100% 58%; --primary-foreground: 15 29% 6%;
-  --secondary: 18 38% 12%; --secondary-foreground: 26 72% 94%; --muted: 18 38% 12%; --muted-foreground: 22 24% 67%;
-  --accent-soft: 21 41% 16%; --accent-foreground: 26 72% 94%; --destructive: 349 100% 68%; --destructive-foreground: 26 72% 94%;
-  --border: 22 42% 17%; --input: 22 42% 17%; --ring: 27 100% 58%;
+  --background: 10 30% 4%; --foreground: 26 72% 94%; --card: 15 31% 5%; --card-foreground: 26 72% 94%;
+  --popover: 15 31% 5%; --popover-foreground: 26 72% 94%; --primary: 27 100% 58%; --primary-foreground: 15 29% 6%;
+  --secondary: 16 32% 9%; --secondary-foreground: 26 72% 94%; --muted: 16 32% 9%; --muted-foreground: 22 21% 63%;
+  --accent-soft: 20 38% 13%; --accent-foreground: 26 72% 94%; --destructive: 349 100% 68%; --destructive-foreground: 26 72% 94%;
+  --border: 21 41% 16%; --input: 21 41% 16%; --ring: 27 100% 58%;
+}
+/* AMOLED surface: independent of the theme (data-surface on <html>). Surfaces go true black and
+   neutral grey; every accent variable still comes from data-theme above. Must stay last. */
+:root[data-surface="amoled"] {
+  --app-bg: #000000; --app-bg-rgb: 0, 0, 0;
+  --nav-bg: #000000; --panel-bg: #000000;
+  --subtle-bg: #08080a; --control-bg: #101012; --hover-bg: #19191d;
+  --theme-line: #26262b; --line: #17171a;
+  --text: #f3f3f5;
+  --text-quiet: #8b8b94; --quiet-rgb: 139, 139, 148;
+  --capsule-top: rgba(0, 0, 0, 0.96); --capsule-bottom: rgba(0, 0, 0, 0.94);
+  --emblem-tile-top: #101012; --emblem-tile-bottom: #000000;
+  --background: 0 0% 0%; --foreground: 240 9% 96%; --card: 240 11% 4%; --card-foreground: 240 9% 96%;
+  --popover: 240 11% 4%; --popover-foreground: 240 9% 96%;
+  --secondary: 240 6% 7%; --secondary-foreground: 240 9% 96%; --muted: 240 6% 7%; --muted-foreground: 240 4% 56%;
+  --accent-soft: 240 7% 11%; --accent-foreground: 240 9% 96%; --destructive-foreground: 240 9% 96%;
+  --border: 240 6% 16%; --input: 240 6% 16%;
 }
 :root { --ink: var(--text); --quiet: var(--text-quiet); --amber: var(--accent); --accent-hover: var(--accent-hi); --surface: var(--nav-bg); }
 * { box-sizing: border-box; }
@@ -261,6 +278,7 @@ button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid
 .appearance-settings h2 { font-family:'Sora',sans-serif; font-size:27px; letter-spacing:-1px; margin:14px 0; }
 .appearance-settings > p:not(.section-kicker) { color:var(--quiet); font-size:12px; line-height:1.8; }
 .theme-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:30px 0; }
+.surface-heading { font-family:'Sora',sans-serif; font-size:15px; font-weight:600; letter-spacing:-.3px; margin:34px 0 -12px; }
 .theme-option { text-align:left; padding:10px 10px 14px; border:1px solid var(--theme-line); border-radius:10px; color:var(--ink); background:var(--subtle-bg); }
 .theme-option.selected { border-color:var(--amber); }.theme-option:hover { transform:translateY(-2px); }
 .theme-preview { position:relative; height:100px; border-radius:6px; overflow:hidden; margin-bottom:15px; }

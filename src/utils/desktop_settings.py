@@ -30,6 +30,7 @@ DEFAULT_DESKTOP_SETTINGS: Dict[str, Any] = {
     "desktop_notifications": True,
     "start_sound_enabled": True,
     "theme": "blue",
+    "surface": "normal",
     "window_state": {
         "width": 1240,
         "height": 820,
@@ -54,11 +55,19 @@ _BOOL_KEYS = {
 
 
 _THEMES = {"blue", "phoenix"}
+_SURFACES = {"normal", "amoled"}
 
 
 def _normalize_theme(raw: Any) -> Optional[str]:
     """Return a valid theme name (case-insensitive) or None when raw is not one."""
     if isinstance(raw, str) and raw.strip().lower() in _THEMES:
+        return raw.strip().lower()
+    return None
+
+
+def _normalize_surface(raw: Any) -> Optional[str]:
+    """Return a valid surface name (case-insensitive) or None when raw is not one."""
+    if isinstance(raw, str) and raw.strip().lower() in _SURFACES:
         return raw.strip().lower()
     return None
 
@@ -92,6 +101,9 @@ def _normalize_settings(raw: Any) -> Dict[str, Any]:
     theme = _normalize_theme(raw.get("theme"))
     if theme:
         merged["theme"] = theme
+    surface = _normalize_surface(raw.get("surface"))
+    if surface:
+        merged["surface"] = surface
     if "window_state" in raw:
         merged["window_state"] = _normalize_window_state(raw["window_state"])
     return merged
@@ -119,6 +131,9 @@ def save_desktop_settings(updates: Dict[str, Any], path: Optional[Path] = None) 
     theme = _normalize_theme(updates.get("theme"))
     if theme:
         merged["theme"] = theme
+    surface = _normalize_surface(updates.get("surface"))
+    if surface:
+        merged["surface"] = surface
     if isinstance(updates.get("window_state"), dict):
         merged["window_state"] = _normalize_window_state(
             {**merged["window_state"], **updates["window_state"]}

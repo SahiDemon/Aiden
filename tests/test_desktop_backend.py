@@ -179,6 +179,53 @@ def test_desktop_settings_theme_defaults_and_validation(monkeypatch, tmp_path):
     asyncio.run(_run())
 
 
+def test_desktop_settings_surface_defaults_and_validation(monkeypatch, tmp_path):
+    cfg_path = tmp_path / "config" / "desktop_settings.json"
+    assert desktop_settings.load_desktop_settings(cfg_path)["surface"] == "normal"
+
+    saved = desktop_settings.save_desktop_settings({"surface": " AMOLED "}, cfg_path)
+    assert saved["surface"] == "amoled" and saved["theme"] == "blue"
+    assert desktop_settings.load_desktop_settings(cfg_path)["surface"] == "amoled"
+
+    # a theme-only update keeps the surface, and invalid surfaces are ignored
+    merged = desktop_settings.save_desktop_settings({"theme": "phoenix"}, cfg_path)
+    assert merged["theme"] == "phoenix" and merged["surface"] == "amoled"
+    assert desktop_settings.save_desktop_settings({"surface": "neon"}, cfg_path)["surface"] == "amoled"
+    assert desktop_settings.save_desktop_settings({"surface": 5}, cfg_path)["surface"] == "amoled"
+    assert desktop_settings.save_desktop_settings({"surface": "normal"}, cfg_path)["surface"] == "normal"
+
+    # junk on disk falls back to normal without dropping other settings
+    cfg_path.write_text(json.dumps({"surface": 5, "always_on_top": True}), encoding="utf-8")
+    loaded = desktop_settings.load_desktop_settings(cfg_path)
+    assert loaded["surface"] == "normal" and loaded["always_on_top"] is True
+    cfg_path.write_text(json.dumps({"surface": "neon"}), encoding="utf-8")
+    assert desktop_settings.load_desktop_settings(cfg_path)["surface"] == "normal"
+
+    monkeypatch.setenv("AIDEN_DATA_DIR", str(tmp_path / "api"))
+    from fastapi import FastAPI
+    from src.api.desktop_routes import router
+
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def inject_origin(request, call_next):
+        request.scope.setdefault("state", {})["access_origin"] = "local"
+        return await call_next(request)
+
+    app.include_router(router)
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            ok = await client.put("/api/v1/desktop/settings", json={"surface": "amoled"})
+            assert ok.status_code == 200
+            assert ok.json()["settings"]["surface"] == "amoled"
+            bad = await client.put("/api/v1/desktop/settings", json={"surface": "neon"})
+            assert bad.status_code == 422
+
+    asyncio.run(_run())
+
+
 def test_desktop_routes_local_access_and_remote_protection(monkeypatch, tmp_path):
     monkeypatch.setenv("AIDEN_DATA_DIR", str(tmp_path))
     from fastapi import FastAPI

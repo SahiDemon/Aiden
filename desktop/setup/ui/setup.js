@@ -36,8 +36,10 @@
     themeColors.spark = pick('--accent-hi', themeColors.spark)
     if (typeof resetEdges === 'function') resetEdges()
   }
-  function applyThemeName(name) {
+  function applyThemeName(name, surface) {
     document.documentElement.setAttribute('data-theme', name === 'phoenix' ? 'phoenix' : 'blue')
+    if (surface === 'amoled') document.documentElement.setAttribute('data-surface', 'amoled')
+    else document.documentElement.removeAttribute('data-surface')
     readThemeColors()
   }
 
@@ -752,7 +754,10 @@
     requestAnimationFrame(async () => {
       warmAudio()
       try {
-        applyThemeName(await invoke('setup_theme'))
+        const savedTheme = await invoke('setup_theme')
+        let savedSurface = 'normal'
+        try { savedSurface = await invoke('setup_surface') } catch { /* keep normal */ }
+        applyThemeName(savedTheme, savedSurface)
       } catch {
         // keep Blue
       }

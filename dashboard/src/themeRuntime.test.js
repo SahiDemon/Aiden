@@ -15,6 +15,8 @@ function boot(invoke) {
 beforeEach(() => {
   localStorage.clear()
   document.documentElement.removeAttribute('data-theme')
+  document.documentElement.removeAttribute('data-surface')
+  window.history.replaceState({}, '', '/')
   delete window.__TAURI_INTERNALS__
   delete window.AidenTheme
 })
@@ -48,4 +50,47 @@ test('prototype names never become a theme', () => {
   expect(theme.current()).toBe('blue')
   expect(theme.normalize('__proto__')).toBe('blue')
   expect(document.documentElement.getAttribute('data-theme')).toBe('blue')
+})
+
+test('AMOLED surface comes from the cache, applies data-surface and leaves the theme alone', () => {
+  localStorage.setItem('aiden-theme', 'phoenix')
+  localStorage.setItem('aiden-surface', 'amoled')
+  const theme = boot()
+  expect(theme.surface()).toBe('amoled')
+  expect(document.documentElement.getAttribute('data-surface')).toBe('amoled')
+  expect(document.documentElement.getAttribute('data-theme')).toBe('phoenix')
+})
+
+test('invalid or prototype surface names fall back to normal with no attribute', () => {
+  localStorage.setItem('aiden-surface', 'constructor')
+  const theme = boot()
+  expect(theme.surface()).toBe('normal')
+  expect(document.documentElement.hasAttribute('data-surface')).toBe(false)
+  expect(theme.normalizeSurface('__proto__')).toBe('normal')
+  expect(theme.normalizeSurface(' AMOLED ')).toBe('amoled')
+})
+
+test('?surface= overrides the cache and the settings file', async () => {
+  localStorage.setItem('aiden-surface', 'normal')
+  window.history.replaceState({}, '', '/?surface=amoled')
+  const invoke = jest.fn(() => Promise.resolve({ theme: 'blue', surface: 'normal' }))
+  const theme = boot(invoke)
+  await flush()
+  expect(theme.surface()).toBe('amoled')
+  expect(document.documentElement.getAttribute('data-surface')).toBe('amoled')
+})
+
+test('the settings file, settings-updated events and storage events keep the surface in sync', async () => {
+  const invoke = jest.fn(() => Promise.resolve({ theme: 'blue', surface: 'amoled' }))
+  const theme = boot(invoke)
+  await flush()
+  expect(theme.surface()).toBe('amoled')
+  expect(localStorage.getItem('aiden-surface')).toBe('amoled')
+  window.dispatchEvent(new CustomEvent('aiden-desktop', { detail: { type: 'settings-updated', settings: { theme: 'blue', surface: 'normal' } } }))
+  expect(document.documentElement.hasAttribute('data-surface')).toBe(false)
+  expect(localStorage.getItem('aiden-surface')).toBe('normal')
+  window.dispatchEvent(new StorageEvent('storage', { key: 'aiden-surface', newValue: 'amoled' }))
+  expect(document.documentElement.getAttribute('data-surface')).toBe('amoled')
+  window.dispatchEvent(new StorageEvent('storage', { key: 'aiden-surface', newValue: 'neon' }))
+  expect(document.documentElement.hasAttribute('data-surface')).toBe(false)
 })

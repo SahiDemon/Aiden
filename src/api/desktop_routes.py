@@ -67,6 +67,7 @@ class DesktopSettingsUpdate(BaseModel):
     desktop_notifications: Optional[bool] = None
     start_sound_enabled: Optional[bool] = None
     theme: Optional[Literal["blue", "phoenix"]] = None
+    surface: Optional[Literal["normal", "amoled"]] = None
     window_state: Optional[Dict[str, Any]] = None
 
 

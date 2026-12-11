@@ -1,9 +1,11 @@
-import { applyTheme, getTheme, initializeTheme, normalizeTheme, themes } from './useTheme'
+import { applySurface, applyTheme, getSurface, getTheme, initializeTheme, normalizeSurface, normalizeTheme, surfaces, themes } from './useTheme'
 
 beforeEach(() => {
   localStorage.clear()
   delete document.documentElement.dataset.theme
+  delete document.documentElement.dataset.surface
   delete window.__TAURI_INTERNALS__
+  window.history.replaceState({}, '', '/')
 })
 afterEach(() => { delete window.__TAURI_INTERNALS__ })
 
@@ -69,4 +71,58 @@ test('prototype names like constructor are not themes', () => {
   applyTheme('constructor')
   expect(document.documentElement.dataset.theme).toBe('phoenix')
   expect(localStorage.getItem('aiden-theme')).toBe('phoenix')
+})
+
+test('surfaces are Normal and AMOLED black, Normal first', () => {
+  expect(surfaces.map(surface => surface.id)).toEqual(['normal', 'amoled'])
+  expect(surfaces[1].name).toBe('AMOLED black')
+})
+
+test('AMOLED sets data-surface, persists, and Normal removes it again without touching the theme', () => {
+  applyTheme('phoenix')
+  applySurface('amoled')
+  expect(document.documentElement.dataset.surface).toBe('amoled')
+  expect(document.documentElement.dataset.theme).toBe('phoenix')
+  expect(localStorage.getItem('aiden-surface')).toBe('amoled')
+  expect(getSurface()).toBe('amoled')
+  document.documentElement.removeAttribute('data-surface')
+  initializeTheme()
+  expect(document.documentElement.dataset.surface).toBe('amoled')
+  applySurface('normal')
+  expect(document.documentElement.hasAttribute('data-surface')).toBe(false)
+  expect(localStorage.getItem('aiden-surface')).toBe('normal')
+  expect(document.documentElement.dataset.theme).toBe('phoenix')
+})
+
+test('an invalid or missing surface falls back to normal', () => {
+  initializeTheme()
+  expect(document.documentElement.hasAttribute('data-surface')).toBe(false)
+  localStorage.setItem('aiden-surface', 'constructor')
+  expect(getSurface()).toBe('normal')
+  expect(normalizeSurface(null)).toBe('normal')
+  expect(normalizeSurface('neon')).toBe('normal')
+  expect(normalizeSurface(' AMOLED ')).toBe('amoled')
+  applySurface('amoled')
+  applySurface('neon')
+  expect(document.documentElement.hasAttribute('data-surface')).toBe(false)
+  applySurface(42)
+  expect(document.documentElement.hasAttribute('data-surface')).toBe(false)
+})
+
+test('?surface= overrides the stored value', () => {
+  localStorage.setItem('aiden-surface', 'normal')
+  window.history.replaceState({}, '', '/?surface=amoled')
+  expect(getSurface()).toBe('amoled')
+  initializeTheme()
+  expect(document.documentElement.dataset.surface).toBe('amoled')
+})
+
+test('the desktop app saves the surface to desktop settings; persist:false does not', () => {
+  const invoke = jest.fn().mockResolvedValue({})
+  window.__TAURI_INTERNALS__ = { invoke }
+  applySurface('amoled')
+  expect(invoke).toHaveBeenCalledWith('desktop_save_settings', { updates: { surface: 'amoled' } })
+  invoke.mockClear()
+  applySurface('normal', { persist: false })
+  expect(invoke).not.toHaveBeenCalled()
 })

@@ -32,6 +32,23 @@ test('appearance applies Phoenix immediately and saves the choice on this device
   expect(localStorage.getItem('aiden-theme')).toBe('phoenix')
   expect(api.updateSettings).not.toHaveBeenCalled()
 })
+test('appearance has a Surface group: AMOLED black applies immediately and Normal restores it', async()=>{
+  await open()
+  const group = container.querySelector('[aria-labelledby="surface-heading"]')
+  expect(container.querySelector('#surface-heading').textContent).toBe('Surface')
+  const cards = [...group.querySelectorAll('button')]
+  expect(cards.map(card=>card.querySelector('strong').textContent)).toEqual(['Normal','AMOLED black'])
+  expect(group.textContent).toContain('Pure black background; only the accent colour changes.')
+  expect(cards[0].getAttribute('aria-pressed')).toBe('true')
+  act(()=>cards[1].click())
+  expect(document.documentElement.dataset.surface).toBe('amoled')
+  expect(localStorage.getItem('aiden-surface')).toBe('amoled')
+  expect(document.documentElement.dataset.theme).not.toBe(undefined)
+  expect(cards[1].getAttribute('aria-pressed')).toBe('true')
+  act(()=>cards[0].click())
+  expect(document.documentElement.hasAttribute('data-surface')).toBe(false)
+  expect(api.updateSettings).not.toHaveBeenCalled()
+})
 test('system edits send the complete settings payload to the existing save API', async()=>{
   await open()
   act(()=>[...container.querySelectorAll('button')].find(button=>button.textContent==='System').click())

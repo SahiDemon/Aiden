@@ -2,14 +2,20 @@ import { useEffect, useState } from 'react'
 import { desktopActions, isDesktopApp } from '../lib/desktop'
 
 const STORAGE_KEY = 'aiden-theme'
+const SURFACE_KEY = 'aiden-surface'
 const DEFAULT_THEME = 'blue'
+const DEFAULT_SURFACE = 'normal'
+export const surfaces = [
+  { id: 'normal', name: 'Normal', description: 'The theme\'s own tinted background' },
+  { id: 'amoled', name: 'AMOLED black', description: 'Pure black background; only the accent colour changes.' },
+]
 // colors: [background, control, accent, accent-2, accent-3] (kept in step with desktop/shared/theme.css)
 export const themes = [
-  { id: 'blue', name: 'Blue', description: 'Deep navy and the signature Aiden blue', colors: ['#0c1322', '#1b2140', '#61a4ff', '#4cd9ff', '#9e8fff'] },
-  { id: 'phoenix', name: 'Phoenix', description: 'Warm black with ember red, orange and gold', colors: ['#120c0a', '#2a1a13', '#ff8a2a', '#ffc94a', '#e8361a'] },
+  { id: 'blue', name: 'Blue', description: 'Deep navy and the signature Aiden blue', colors: ['#070b14', '#121c30', '#61a4ff', '#4cd9ff', '#9e8fff'] },
+  { id: 'phoenix', name: 'Phoenix', description: 'Warm black with ember red, orange and gold', colors: ['#0d0807', '#1f1410', '#ff8a2a', '#ffc94a', '#e8361a'] },
 ]
 // Favicon mark per theme (tile top, tile bottom, glyph); the .ico on disk stays Blue.
-const MARKS = { blue: ['#1b2140', '#0a0d1c', '#a6edff'], phoenix: ['#2b150c', '#120705', '#ffc94a'] }
+const MARKS = { blue: ['#121c30', '#05080f', '#a6edff'], phoenix: ['#1e110a', '#090403', '#ffc94a'] }
 function syncFavicon(id) {
   if (typeof document === 'undefined') return
   const [top, bottom, glyph] = MARKS[id] || MARKS.blue
@@ -39,6 +45,34 @@ export function getTheme() {
   try { return normalizeTheme(localStorage.getItem(STORAGE_KEY)) }
   catch { return DEFAULT_THEME }
 }
+export function normalizeSurface(value) {
+  if (typeof value !== 'string') return DEFAULT_SURFACE
+  const id = value.trim().toLowerCase()
+  return surfaces.some(surface => surface.id === id) ? id : DEFAULT_SURFACE
+}
+// "normal" is the absence of data-surface, so only AMOLED ever sets the attribute.
+function setSurfaceAttribute(id) {
+  if (id === 'amoled') document.documentElement.dataset.surface = 'amoled'
+  else delete document.documentElement.dataset.surface
+}
+export function getSurface() {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('surface')
+    if (fromUrl) return normalizeSurface(fromUrl)
+  } catch { /* ignore */ }
+  try { return normalizeSurface(localStorage.getItem(SURFACE_KEY)) }
+  catch { return DEFAULT_SURFACE }
+}
+export function applySurface(id, { persist = true } = {}) {
+  if (typeof id !== 'string') return
+  const next = normalizeSurface(id)
+  setSurfaceAttribute(next)
+  try { localStorage.setItem(SURFACE_KEY, next) } catch { /* Still applies for this session. */ }
+  window.dispatchEvent(new Event('aiden-theme-change'))
+  if (persist && isDesktopApp()) {
+    Promise.resolve(desktopActions.saveSettings({ surface: next })).catch(() => {})
+  }
+}
 export function applyTheme(id, { persist = true } = {}) {
   if (typeof id !== 'string') return
   const name = id.trim().toLowerCase()
@@ -60,14 +94,19 @@ export function initializeTheme() {
   // An old palette id is migrated once (storage and, in the desktop app, the settings file).
   if (legacy) applyTheme(legacy)
   else { const id = getTheme(); document.documentElement.dataset.theme = id; syncFavicon(id) }
+  setSurfaceAttribute(getSurface())
 }
 export default function useTheme() {
   const [theme, setTheme] = useState(getTheme)
+  const [surface, setSurface] = useState(getSurface)
   useEffect(() => {
-    const update = () => { const id = getTheme(); setTheme(id); document.documentElement.dataset.theme = id; syncFavicon(id) }
+    const update = () => {
+      const id = getTheme(); setTheme(id); document.documentElement.dataset.theme = id; syncFavicon(id)
+      const next = getSurface(); setSurface(next); setSurfaceAttribute(next)
+    }
     window.addEventListener('aiden-theme-change', update)
     window.addEventListener('storage', update)
     return () => { window.removeEventListener('aiden-theme-change', update); window.removeEventListener('storage', update) }
   }, [])
-  return { theme, setTheme: applyTheme }
+  return { theme, setTheme: applyTheme, surface, setSurface: applySurface }
 }

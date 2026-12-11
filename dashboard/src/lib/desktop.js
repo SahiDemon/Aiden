@@ -13,6 +13,7 @@ export const DEFAULT_DESKTOP_SETTINGS = {
   desktop_notifications: true,
   start_sound_enabled: true,
   theme: 'blue',
+  surface: 'normal',
 }
 
 export function isDesktopApp() {
