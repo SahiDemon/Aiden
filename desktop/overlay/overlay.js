@@ -37,6 +37,8 @@
   let startupStarted = false // module flag: the entrance is attempted once per page lifetime
   let startupToken = 0
   let startupWatchdog = null
+  let greetingSpeaking = false // the startup greeting (music + voice) is playing
+  let greetingHold = false // the entrance finished first, so the speaking glow carries on until the greeting ends
   const EXIT_SAFETY_MS = 450 // extra wait if glow.js never reports the exit as finished
   const STARTUP_SHOW_RETRIES = 10 // x500 ms: the overlay window may still be creating itself
 
@@ -139,7 +141,8 @@
       clearTimeout(hideTimer)
       hideTimer = null
     }
-    return invoke('desktop_overlay_show')
+    // While the startup greeting plays the splash still owns the launch, so the overlay may not wait for it.
+    return invoke('desktop_overlay_show', { startup: greetingSpeaking })
   }
 
   function cancelStartupPending() {
@@ -198,6 +201,12 @@
     }
     if (phase !== 'startup') return
     phase = 'hidden'
+    if (greetingSpeaking) {
+      // The entrance is shorter than the music and the greeting: hand over to the speaking glow.
+      greetingHold = true
+      changeStage('replying')
+      return
+    }
     void invoke('desktop_overlay_hide')
   }
 
@@ -249,10 +258,26 @@
     }, glow.durations.startup + 2500)
   }
 
+  // The entrance belongs to the startup greeting: it starts when the greeting does (the backend plays the
+  // startup music and speaks at that same moment) and the speaking glow carries it until the greeting ends.
+  function onGreeting(state) {
+    if (state === 'speaking') {
+      greetingSpeaking = true
+      if (!startupStarted) {
+        startupStarted = true
+        void playStartup()
+      }
+    } else if (state === 'done') {
+      greetingSpeaking = false
+      if (greetingHold) {
+        greetingHold = false
+        changeStage('idle')
+      }
+    }
+  }
+
   function onBackendConnected() {
-    if (startupStarted) return
-    startupStarted = true
-    void playStartup()
+    // Connecting alone starts nothing; the greeting event does (see onGreeting).
   }
 
   function changeStage(stage) {
@@ -281,6 +306,18 @@
           userInput = typeof data.data?.text === 'string' ? data.data.text : ''
           render()
         }
+        break
+      }
+
+      case 'startup_greeting': {
+        onGreeting(data.data?.state)
+        break
+      }
+
+      case 'startup_status':
+      case 'startup_stage': {
+        // A snapshot on connect: the greeting may already be playing.
+        if (data.data?.greeting?.state === 'speaking') onGreeting('speaking')
         break
       }
 

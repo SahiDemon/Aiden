@@ -219,6 +219,8 @@
     }, reducedMotion ? 40 : delayMs)
   }
 
+  let splashHidden = false
+
   function handleGreetingEvent(greeting) {
     if (!greeting || handoffStarted) return
     const state = greeting.state
@@ -226,11 +228,17 @@
     if (state === 'speaking') {
       seenSpeaking = true
       actionsEl.hidden = true
-      setMode('speaking', 'Speaking')
+      if (!splashHidden) {
+        // The startup entrance takes over now (it plays with the startup music and the greeting):
+        // fade the splash out so the two never overlap. The main window still opens when the greeting is done.
+        splashHidden = true
+        setMode('exiting', '')
+        setTimeout(() => void invoke('desktop_hide_splash'), reducedMotion ? 20 : 420)
+      }
       if (!speakingCapTimer) {
         speakingCapTimer = setTimeout(() => {
           finishSplash({ setupRequired: false, delayMs: 180 })
-        }, 18000)
+        }, 45000)
       }
     } else if (state === 'done') {
       finishSplash({ setupRequired: false, delayMs: seenSpeaking ? 260 : 420 })

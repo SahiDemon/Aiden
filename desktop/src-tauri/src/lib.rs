@@ -96,6 +96,14 @@ fn desktop_overlay_show(app: AppHandle, startup: Option<bool>) -> bool {
     false
 }
 
+/// Hide the launch splash without opening the main window (the startup entrance takes over).
+#[tauri::command]
+fn desktop_hide_splash(app: AppHandle) {
+    if let Some(splash) = app.get_webview_window("splash") {
+        let _ = splash.hide();
+    }
+}
+
 #[tauri::command]
 fn desktop_overlay_hide(app: AppHandle) {
     if let Some(overlay) = app.get_webview_window("overlay") {
@@ -520,6 +528,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             desktop_finish_splash,
             desktop_overlay_show,
+            desktop_hide_splash,
             desktop_overlay_hide,
             desktop_minimize,
             desktop_toggle_maximize,
