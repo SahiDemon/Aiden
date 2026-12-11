@@ -192,3 +192,39 @@ jobs:
           } else {
             gh release create $env:TAG @files --repo $env:GITHUB_REPOSITORY --title "Aiden $env:VERSION" --notes-file out/notes.md --latest --verify-tag
           }
+
+      - name: Mirror the release to Cloudflare R2
+        # R2 downloads are much faster than GitHub's for many people. The app and the setup
+        # app read the mirror first and fall back to GitHub, and every file is still checked
+        # against the signature. A mirror problem never blocks the GitHub Release above.
+        continue-on-error: true
+        shell: pwsh
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: aiden-releases
+          R2_PUBLIC_URL: https://pub-0339ea9dc1f14977b02963e83fd5efa3.r2.dev
+        run: |
+          if (-not $env:AWS_ACCESS_KEY_ID -or -not $env:R2_ACCOUNT_ID) {
+            Write-Host "R2 secrets are not set; skipping the mirror."
+            exit 0
+          }
+          $endpoint = "https://$($env:R2_ACCOUNT_ID).r2.cloudflarestorage.com"
+          $dest = "s3://$($env:R2_BUCKET)/$($env:TAG)"
+          foreach ($file in @("out/$env:PACKAGE_NAME", "out/$env:PACKAGE_NAME.sig", "out/Aiden-Setup.exe")) {
+            aws s3 cp $file "$dest/$(Split-Path $file -Leaf)" --endpoint-url $endpoint --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Upload failed for $file" }
+          }
+          # A manifest whose download URL points at the mirror. Uploaded last, so `latest`
+          # never points at files that are not there yet.
+          $manifest = Get-Content out/latest.json -Raw | ConvertFrom-Json
+          $manifest.platforms.'windows-x86_64'.url = "$($env:R2_PUBLIC_URL)/$($env:TAG)/$($env:PACKAGE_NAME)"
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path out/latest.mirror.json -Encoding utf8
+          foreach ($key in @("$($env:TAG)/latest.json", "latest/latest.json")) {
+            aws s3 cp out/latest.mirror.json "s3://$($env:R2_BUCKET)/$key" --endpoint-url $endpoint --no-progress `
+              --content-type application/json --cache-control "no-cache"
+            if ($LASTEXITCODE -ne 0) { throw "Upload failed for $key" }
+          }
+          Write-Host "Mirrored $env:TAG to R2."

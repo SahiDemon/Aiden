@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1 — 2026-12-11
+
+**Faster downloads**
+- Releases are now also hosted on Cloudflare R2. The in-app updater and the setup app read the fast mirror first and fall back to GitHub automatically if it is unavailable. Every download is still checked against the signature before it is installed.
+
 ## 2.2.0 — 2026-12-11
 
 **New startup and voice animation**
