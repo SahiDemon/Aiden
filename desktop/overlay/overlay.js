@@ -69,6 +69,7 @@
       canvas: glowCanvas,
       fallback: glowFallbackEl,
       extras: entrance,
+      theme: window.AidenTheme ? window.AidenTheme.current() : 'blue',
       onEnd: () => finishStartup(),
       onLeft: () => finishExit(),
     })
@@ -77,6 +78,7 @@
     console.warn('[aiden-overlay] glow disabled:', err)
     glow = null
   }
+  if (glow && window.AidenTheme) window.AidenTheme.onChange((name) => glow && glow.setTheme(name))
 
   function computeCaptions(displayText, wordList) {
     const text = displayText || ''

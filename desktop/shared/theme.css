@@ -1,0 +1,49 @@
+/* =====================================================================
+   Aiden unified colour themes: Blue (default, the overlay blue) and Phoenix
+   (warm fire). Shared by the overlay, splash, update window, setup app and
+   the dashboard. dashboard/src/index.css repeats these declarations (the
+   dashboard cannot import outside src/); themeTokens.test.js fails on drift,
+   and setup/ui/theme.css is a committed copy checked by a Rust test.
+   ===================================================================== */
+:root,
+:root[data-theme="blue"] {
+  --app-bg: #0c1322; --app-bg-rgb: 12, 19, 34;
+  --nav-bg: #0f1b2e; --panel-bg: #0f1b2e;
+  --subtle-bg: #13213a; --control-bg: #1b2140; --hover-bg: #26305a;
+  --theme-line: #2a3a5c; --line: #1f2c48;
+  --text: #eef5ff;
+  --text-quiet: #a4b5d0; --quiet-rgb: 164, 181, 208;
+  --accent: #61a4ff; --accent-rgb: 97, 164, 255;
+  --accent-hi: #a6edff; --accent-2: #4cd9ff; --accent-3: #9e8fff;
+  --on-accent: #0a0d1c;
+  --positive: #56d68e; --positive-rgb: 86, 214, 142; --positive-soft: #b4f2cc;
+  --danger: #ff6b81; --danger-rgb: 255, 107, 129; --danger-soft: #ffb3bf;
+  --warning: #f7c94c; --warning-rgb: 247, 201, 76;
+  --aura-listening: 97, 164, 255; --aura-listening-2: 82, 222, 237;
+  --aura-thinking: 128, 138, 255; --aura-thinking-2: 135, 185, 255;
+  --aura-replying: 78, 188, 255; --aura-replying-2: 91, 238, 214;
+  --capsule-top: rgba(15, 27, 46, 0.96); --capsule-bottom: rgba(12, 19, 34, 0.94);
+  --emblem-tile-top: #1b2140; --emblem-tile-bottom: #0a0d1c;
+  --mark: var(--accent-hi);
+}
+
+:root[data-theme="phoenix"] {
+  --app-bg: #120c0a; --app-bg-rgb: 18, 12, 10;
+  --nav-bg: #170f0c; --panel-bg: #180f0c;
+  --subtle-bg: #1e1410; --control-bg: #2a1a13; --hover-bg: #3a2418;
+  --theme-line: #3d2619; --line: #33211a;
+  --text: #fbefe6;
+  --text-quiet: #bfa596; --quiet-rgb: 191, 165, 150;
+  --accent: #ff8a2a; --accent-rgb: 255, 138, 42;
+  --accent-hi: #ffb35c; --accent-2: #ffc94a; --accent-3: #e8361a;
+  --on-accent: #1a0d07;
+  --positive: #8fd07a; --positive-rgb: 143, 208, 122; --positive-soft: #cdeebc;
+  --danger: #ff5c7a; --danger-rgb: 255, 92, 122; --danger-soft: #ffb3c0;
+  --warning: #ffd166; --warning-rgb: 255, 209, 102;
+  --aura-listening: 255, 122, 48; --aura-listening-2: 255, 186, 92;
+  --aura-thinking: 232, 72, 92; --aura-thinking-2: 255, 140, 120;
+  --aura-replying: 255, 196, 64; --aura-replying-2: 255, 232, 150;
+  --capsule-top: rgba(38, 18, 11, 0.96); --capsule-bottom: rgba(24, 11, 8, 0.94);
+  --emblem-tile-top: #2b150c; --emblem-tile-bottom: #120705;
+  --mark: var(--accent-2);
+}

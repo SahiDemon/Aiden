@@ -32,16 +32,16 @@
   padding: 26px 30px;
   border-radius: 16px;
   border: 1px solid var(--theme-line);
-  background: radial-gradient(circle at 12% 30%, rgba(211, 176, 113, 0.11), transparent 55%),
+  background: radial-gradient(circle at 12% 30%, rgba(var(--accent-rgb), 0.11), transparent 55%),
               linear-gradient(135deg, var(--control-bg), var(--subtle-bg));
   transition: border-color 0.35s ease, box-shadow 0.35s ease;
 }
 
 .booster-hero.is-active {
-  border-color: rgba(211, 176, 113, 0.55);
-  box-shadow: 0 12px 40px rgba(211, 176, 113, 0.08), inset 0 1px 0 rgba(211, 176, 113, 0.14);
-  background: radial-gradient(circle at 14% 35%, rgba(211, 176, 113, 0.19), transparent 58%),
-              radial-gradient(circle at 86% 75%, rgba(141, 181, 146, 0.1), transparent 50%),
+  border-color: rgba(var(--accent-rgb), 0.55);
+  box-shadow: 0 12px 40px rgba(var(--accent-rgb), 0.08), inset 0 1px 0 rgba(var(--accent-rgb), 0.14);
+  background: radial-gradient(circle at 14% 35%, rgba(var(--accent-rgb), 0.19), transparent 58%),
+              radial-gradient(circle at 86% 75%, rgba(var(--positive-rgb), 0.1), transparent 50%),
               linear-gradient(135deg, var(--control-bg), var(--subtle-bg));
 }
 
@@ -50,7 +50,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(110deg, transparent 30%, rgba(211, 176, 113, 0.06) 50%, transparent 70%);
+  background: linear-gradient(110deg, transparent 30%, rgba(var(--accent-rgb), 0.06) 50%, transparent 70%);
   transform: translateX(-100%);
   transition: transform 0.9s ease;
 }
@@ -77,7 +77,7 @@
 
 .booster-gauge-track {
   fill: none;
-  stroke: rgba(165, 166, 154, 0.16);
+  stroke: rgba(var(--quiet-rgb), 0.16);
   stroke-width: 7;
 }
 
@@ -90,15 +90,15 @@
 }
 
 .booster-hero.is-active .booster-gauge-fill {
-  stroke: var(--positive, #8db592);
-  filter: drop-shadow(0 0 6px rgba(141, 181, 146, 0.45));
+  stroke: var(--positive, var(--positive));
+  filter: drop-shadow(0 0 6px rgba(var(--positive-rgb), 0.45));
 }
 
 .booster-gauge-orbit {
   position: absolute;
   inset: -4px;
   border-radius: 50%;
-  border: 1px dashed rgba(211, 176, 113, 0.35);
+  border: 1px dashed rgba(var(--accent-rgb), 0.35);
   opacity: 0;
   transition: opacity 0.35s ease;
   pointer-events: none;
@@ -169,15 +169,15 @@
 }
 
 .booster-pill.live {
-  border-color: rgba(211, 176, 113, 0.45);
-  background: rgba(211, 176, 113, 0.14);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.14);
   color: var(--amber);
 }
 
 .booster-pill.freed {
-  border-color: rgba(141, 181, 146, 0.45);
-  background: rgba(141, 181, 146, 0.14);
-  color: #a6d1ab;
+  border-color: rgba(var(--positive-rgb), 0.45);
+  background: rgba(var(--positive-rgb), 0.14);
+  color: var(--positive-soft);
   animation: booster-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -211,7 +211,7 @@
   gap: 18px;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px solid rgba(165, 166, 154, 0.14);
+  border-top: 1px solid rgba(var(--quiet-rgb), 0.14);
   font-size: 11px;
   color: var(--quiet);
 }
@@ -243,27 +243,27 @@
   font-size: 13px;
   font-weight: 600;
   background: var(--amber);
-  color: #181a14;
-  box-shadow: 0 8px 24px rgba(211, 176, 113, 0.22);
+  color: var(--on-accent);
+  box-shadow: 0 8px 24px rgba(var(--accent-rgb), 0.22);
   transition: transform 0.18s ease, box-shadow 0.22s ease, background-color 0.2s ease;
 }
 
 .booster-primary-btn:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(211, 176, 113, 0.34);
-  background: #dfc188;
+  box-shadow: 0 12px 28px rgba(var(--accent-rgb), 0.34);
+  background: var(--accent-hover);
 }
 
 .booster-primary-btn.restore {
-  background: rgba(141, 181, 146, 0.18);
-  color: #bfe3c3;
-  border-color: rgba(141, 181, 146, 0.45);
-  box-shadow: 0 8px 24px rgba(141, 181, 146, 0.12);
+  background: rgba(var(--positive-rgb), 0.18);
+  color: var(--positive-soft);
+  border-color: rgba(var(--positive-rgb), 0.45);
+  box-shadow: 0 8px 24px rgba(var(--positive-rgb), 0.12);
 }
 
 .booster-primary-btn.restore:hover:not(:disabled) {
-  background: rgba(141, 181, 146, 0.28);
-  box-shadow: 0 12px 28px rgba(141, 181, 146, 0.22);
+  background: rgba(var(--positive-rgb), 0.28);
+  box-shadow: 0 12px 28px rgba(var(--positive-rgb), 0.22);
 }
 
 .booster-secondary-btn {
@@ -280,7 +280,7 @@
 }
 
 .booster-secondary-btn:hover:not(:disabled) {
-  border-color: rgba(211, 176, 113, 0.5);
+  border-color: rgba(var(--accent-rgb), 0.5);
   color: var(--amber);
 }
 
@@ -332,15 +332,15 @@
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 10px;
-  background: rgba(211, 176, 113, 0.16);
+  background: rgba(var(--accent-rgb), 0.16);
   color: var(--amber);
 }
 
 /* Managed / Active Session Tray */
 .booster-managed-tray {
   border-radius: 14px;
-  border: 1px solid rgba(211, 176, 113, 0.35);
-  background: rgba(211, 176, 113, 0.05);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-rgb), 0.05);
   padding: 18px 20px;
   animation: booster-slide-up 0.3s ease-out;
 }
@@ -409,15 +409,15 @@
   gap: 5px;
   padding: 6px 10px;
   border-radius: 7px;
-  border: 1px solid rgba(141, 181, 146, 0.4);
-  background: rgba(141, 181, 146, 0.14);
-  color: #bfe3c3;
+  border: 1px solid rgba(var(--positive-rgb), 0.4);
+  background: rgba(var(--positive-rgb), 0.14);
+  color: var(--positive-soft);
   font-size: 11px;
   font-weight: 600;
 }
 
 .booster-wake-btn:hover:not(:disabled) {
-  background: rgba(141, 181, 146, 0.26);
+  background: rgba(var(--positive-rgb), 0.26);
 }
 
 /* App List Table/Cards */
@@ -479,20 +479,20 @@
 }
 
 .booster-app-row:hover {
-  border-color: rgba(211, 176, 113, 0.28);
+  border-color: rgba(var(--accent-rgb), 0.28);
   background: rgba(255, 255, 255, 0.03);
 }
 
 .booster-app-row.action-close {
-  border-color: rgba(224, 134, 118, 0.32);
+  border-color: rgba(var(--danger-rgb), 0.32);
 }
 
 .booster-app-row.action-suspend {
-  border-color: rgba(211, 176, 113, 0.36);
+  border-color: rgba(var(--accent-rgb), 0.36);
 }
 
 .booster-app-row.action-eco {
-  border-color: rgba(141, 181, 146, 0.32);
+  border-color: rgba(var(--positive-rgb), 0.32);
 }
 
 .booster-app-name {
@@ -536,14 +536,14 @@
 .booster-ram-bar {
   height: 5px;
   border-radius: 999px;
-  background: rgba(165, 166, 154, 0.14);
+  background: rgba(var(--quiet-rgb), 0.14);
   overflow: hidden;
 }
 
 .booster-ram-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--amber), #e0c389);
+  background: linear-gradient(90deg, var(--amber), var(--accent-hover));
   transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -582,18 +582,18 @@
 }
 
 .booster-mode-group button.active-eco {
-  background: rgba(141, 181, 146, 0.22);
-  color: #b7e2bc;
+  background: rgba(var(--positive-rgb), 0.22);
+  color: var(--positive-soft);
 }
 
 .booster-mode-group button.active-suspend {
-  background: rgba(211, 176, 113, 0.24);
+  background: rgba(var(--accent-rgb), 0.24);
   color: var(--amber);
 }
 
 .booster-mode-group button.active-close {
-  background: rgba(219, 121, 105, 0.24);
-  color: #f0b1a6;
+  background: rgba(var(--danger-rgb), 0.24);
+  color: var(--danger-soft);
 }
 
 /* Profiles Grid */
@@ -616,12 +616,12 @@
 
 .booster-profile-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(211, 176, 113, 0.45);
+  border-color: rgba(var(--accent-rgb), 0.45);
 }
 
 .booster-profile-card.selected {
   border-color: var(--amber);
-  background: linear-gradient(145deg, rgba(211, 176, 113, 0.1), var(--subtle-bg));
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.1), var(--subtle-bg));
 }
 
 .booster-profile-card h3 {
@@ -762,7 +762,7 @@
   justify-content: space-between;
   gap: 14px;
   padding: 10px 0;
-  border-top: 1px solid rgba(165, 166, 154, 0.12);
+  border-top: 1px solid rgba(var(--quiet-rgb), 0.12);
 }
 
 .booster-toggle-row:first-of-type {
@@ -810,7 +810,7 @@
 }
 
 .booster-switch.on {
-  background: rgba(211, 176, 113, 0.24);
+  background: rgba(var(--accent-rgb), 0.24);
   border-color: var(--amber);
 }
 
@@ -838,9 +838,9 @@
   border-radius: 999px;
   font-size: 9px;
   font-weight: 600;
-  background: rgba(219, 121, 105, 0.16);
-  color: #f0b1a6;
-  border: 1px solid rgba(219, 121, 105, 0.32);
+  background: rgba(var(--danger-rgb), 0.16);
+  color: var(--danger-soft);
+  border: 1px solid rgba(var(--danger-rgb), 0.32);
 }
 
 .booster-chip-list {
@@ -871,7 +871,7 @@
 }
 
 .booster-chip button:hover {
-  color: #f0b1a6;
+  color: var(--danger-soft);
 }
 
 .booster-service-row {
@@ -1014,21 +1014,21 @@
 
 /* Restore failures: honest "couldn't restore" state with Retry / Retry as admin / Dismiss */
 .booster-managed-tray.is-warning {
-  border-color: rgba(219, 121, 105, 0.4);
-  background: rgba(219, 121, 105, 0.06);
+  border-color: rgba(var(--danger-rgb), 0.4);
+  background: rgba(var(--danger-rgb), 0.06);
 }
 
 .booster-managed-tray.is-warning h2 {
-  color: #f0b1a6;
+  color: var(--danger-soft);
 }
 
 .booster-managed-chip.is-failed {
-  border-color: rgba(219, 121, 105, 0.35);
+  border-color: rgba(var(--danger-rgb), 0.35);
 }
 
 .booster-managed-chip.is-failed span {
   display: block;
-  color: #f0b1a6;
+  color: var(--danger-soft);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1063,7 +1063,7 @@
   gap: 10px;
   margin-bottom: 8px;
   font-size: 11px;
-  color: #f0b1a6;
+  color: var(--danger-soft);
 }
 
 .booster-skipped-head > span {
@@ -1185,6 +1185,6 @@
 }
 
 .booster-save-btn {
-  border-color: rgba(211, 176, 113, 0.55);
+  border-color: rgba(var(--accent-rgb), 0.55);
   color: var(--amber);
 }

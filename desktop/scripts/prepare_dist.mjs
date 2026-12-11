@@ -8,6 +8,7 @@ const repoRoot = path.resolve(desktopDir, '..')
 const dashboardBuild = path.join(repoRoot, 'dashboard', 'build')
 const splashDir = path.join(desktopDir, 'splash')
 const overlayDir = path.join(desktopDir, 'overlay')
+const sharedDir = path.join(desktopDir, 'shared')
 const distDir = path.join(desktopDir, 'dist')
 
 if (!fs.existsSync(path.join(dashboardBuild, 'index.html'))) {
@@ -21,6 +22,10 @@ fs.cpSync(dashboardBuild, distDir, { recursive: true })
 fs.cpSync(splashDir, distDir, { recursive: true })
 if (fs.existsSync(overlayDir)) {
   fs.cpSync(overlayDir, distDir, { recursive: true })
+}
+
+if (fs.existsSync(sharedDir)) {
+  fs.cpSync(sharedDir, distDir, { recursive: true })
 }
 
 console.log(`Prepared desktop frontend bundle at ${distDir}`)

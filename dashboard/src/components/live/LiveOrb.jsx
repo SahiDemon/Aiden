@@ -7,7 +7,7 @@ import React, { useEffect, useRef } from 'react'
 const GROUPS = { preparing: 'connecting', connecting: 'connecting', reconnecting: 'connecting', listening: 'listening', thinking: 'thinking', speaking: 'speaking' }
 const KEYS = ['idle', 'connecting', 'listening', 'thinking', 'speaking']
 const TAU = Math.PI * 2
-const FALLBACK = { accent: [211, 176, 113], hi: [227, 201, 145], bg: [23, 25, 20], ink: [240, 238, 230] }
+const FALLBACK = { accent: [97, 164, 255], hi: [166, 237, 255], bg: [12, 19, 34], ink: [238, 245, 255] }
 
 function parseColor(value, fallback) {
   const v = (value || '').trim()

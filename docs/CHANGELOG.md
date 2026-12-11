@@ -2,8 +2,18 @@
 
 ## 2.2.2 — 2026-12-11
 
-**Startup animation**
-- The cinematic startup entrance now plays as soon as Aiden connects, instead of waiting for the launch splash screen to finish. Before, a slow start could make it give up without ever showing.
+**Startup**
+- The startup entrance now plays together with the startup music and the spoken greeting. The launch splash fades out as the greeting begins, the entrance hands over to the speaking glow, and the main window opens when the greeting ends.
+
+**Themes**
+- Two themes, Blue (default) and Phoenix (warm fire), now colour the overlay glow and entrance, splash, update window, setup app and dashboard together, and the logo mark follows the theme. Warm studio and Midnight blue are gone; people on Warm studio move to Phoenix, everyone else to Blue. The tray and app icons stay blue.
+
+**Voice**
+- "Open <name>" now opens the installed app first and only uses a website for well-known web services, so "open Jellyfin" opens Jellyfin and "open YouTube and Jellyfin" does both. Unknown names ask instead of opening a download page.
+- Aiden no longer mutes its own audio while listening, and clears a mute left behind by an earlier run.
+
+**Dashboard**
+- The Live page orb no longer shows box edges or heavy halo clutter.
 
 ## 2.2.1 — 2026-12-11
 

@@ -20,6 +20,19 @@
   let rafId = null
   let seenSpeaking = false
 
+  // Theme colours (read from the CSS tokens; re-read when the theme changes).
+  const palette = { accent: '#61a4ff', hi: '#a6edff', accent2: '#4cd9ff', ember: false }
+  function readPalette() {
+    const css = getComputedStyle(document.documentElement)
+    const pick = (name, fallback) => css.getPropertyValue(name).trim() || fallback
+    palette.accent = pick('--accent', palette.accent)
+    palette.hi = pick('--accent-hi', palette.hi)
+    palette.accent2 = pick('--accent-2', palette.accent2)
+    palette.ember = document.documentElement.getAttribute('data-theme') === 'phoenix'
+  }
+  readPalette()
+  if (window.AidenTheme) window.AidenTheme.onChange(readPalette)
+
   function invoke(command, args = {}) {
     const internals = window.__TAURI_INTERNALS__
     if (internals && typeof internals.invoke === 'function') {
@@ -154,7 +167,7 @@
           else ctx.lineTo(x, y)
         }
         const alpha = (currentMode === 'speaking' ? 0.78 : 0.56) - line * 0.068
-        ctx.strokeStyle = line === 0 ? '#ebd096' : '#d3b071'
+        ctx.strokeStyle = line === 0 ? palette.hi : palette.accent
         ctx.globalAlpha = Math.max(0.06, alpha * introFactor)
         ctx.lineWidth = line === 0 ? 1.85 : 1.05
         ctx.stroke()
@@ -163,12 +176,17 @@
       // Floating warm gold dust motes
       for (const m of motes) {
         const mx = ((m.x + age * m.speed) % 1) * width
-        const my = m.y * height + Math.sin(age * 1.7 + m.phase) * 9
+        // Phoenix dust rises like embers; Blue drifts sideways as before.
+        const rise = palette.ember && !reducedMotion ? ((m.phase * 0.37 + age * (0.05 + m.speed * 2.2)) % 1) : 0
+        const my = palette.ember && !reducedMotion
+          ? height * (0.72 - rise * 0.5) + Math.sin(age * 1.7 + m.phase) * 6
+          : m.y * height + Math.sin(age * 1.7 + m.phase) * 9
         const edgeFade = Math.sin(Math.PI * (mx / width))
         ctx.beginPath()
         ctx.arc(mx, my, m.r, 0, Math.PI * 2)
-        ctx.fillStyle = '#ebd096'
-        ctx.globalAlpha = Math.max(0, edgeFade * (currentMode === 'speaking' ? 0.5 : 0.28) * introFactor)
+        ctx.fillStyle = palette.ember && m.phase % 2 > 1 ? palette.accent2 : palette.hi
+        const lifeFade = palette.ember && !reducedMotion ? Math.sin(Math.PI * rise) : 1
+        ctx.globalAlpha = Math.max(0, edgeFade * lifeFade * (currentMode === 'speaking' ? 0.5 : 0.28) * introFactor)
         ctx.fill()
       }
 

@@ -12,7 +12,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::sidecar::BackendManager;
 
-const WINDOW_LABEL: &str = "updater";
+pub(crate) const WINDOW_LABEL: &str = "updater";
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(8);
 
 #[derive(Default)]

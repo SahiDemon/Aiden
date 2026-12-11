@@ -135,6 +135,50 @@ def test_live_origin_allowed_accepts_tauri_and_rejects_external():
     assert origin_allowed("https://evil.example.com") is False
 
 
+def test_desktop_settings_theme_defaults_and_validation(monkeypatch, tmp_path):
+    cfg_path = tmp_path / "config" / "desktop_settings.json"
+    assert desktop_settings.load_desktop_settings(cfg_path)["theme"] == "blue"
+
+    saved = desktop_settings.save_desktop_settings({"theme": "Phoenix"}, cfg_path)
+    assert saved["theme"] == "phoenix"
+    assert desktop_settings.load_desktop_settings(cfg_path)["theme"] == "phoenix"
+
+    # an invalid update is ignored and keeps the saved theme
+    assert desktop_settings.save_desktop_settings({"theme": "neon"}, cfg_path)["theme"] == "phoenix"
+    assert desktop_settings.save_desktop_settings({"theme": 5}, cfg_path)["theme"] == "phoenix"
+
+    # junk on disk falls back to blue without dropping other settings
+    cfg_path.write_text(json.dumps({"theme": 5, "always_on_top": True}), encoding="utf-8")
+    loaded = desktop_settings.load_desktop_settings(cfg_path)
+    assert loaded["theme"] == "blue" and loaded["always_on_top"] is True
+    cfg_path.write_text(json.dumps({"theme": "neon"}), encoding="utf-8")
+    assert desktop_settings.load_desktop_settings(cfg_path)["theme"] == "blue"
+
+    monkeypatch.setenv("AIDEN_DATA_DIR", str(tmp_path / "api"))
+    from fastapi import FastAPI
+    from src.api.desktop_routes import router
+
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def inject_origin(request, call_next):
+        request.scope.setdefault("state", {})["access_origin"] = "local"
+        return await call_next(request)
+
+    app.include_router(router)
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            ok = await client.put("/api/v1/desktop/settings", json={"theme": "phoenix"})
+            assert ok.status_code == 200
+            assert ok.json()["settings"]["theme"] == "phoenix"
+            bad = await client.put("/api/v1/desktop/settings", json={"theme": "neon"})
+            assert bad.status_code == 422
+
+    asyncio.run(_run())
+
+
 def test_desktop_routes_local_access_and_remote_protection(monkeypatch, tmp_path):
     monkeypatch.setenv("AIDEN_DATA_DIR", str(tmp_path))
     from fastapi import FastAPI

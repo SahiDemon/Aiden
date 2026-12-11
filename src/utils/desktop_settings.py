@@ -29,6 +29,7 @@ DEFAULT_DESKTOP_SETTINGS: Dict[str, Any] = {
     "compact_sidebar": False,
     "desktop_notifications": True,
     "start_sound_enabled": True,
+    "theme": "blue",
     "window_state": {
         "width": 1240,
         "height": 820,
@@ -50,6 +51,16 @@ _BOOL_KEYS = {
     "desktop_notifications",
     "start_sound_enabled",
 }
+
+
+_THEMES = {"blue", "phoenix"}
+
+
+def _normalize_theme(raw: Any) -> Optional[str]:
+    """Return a valid theme name (case-insensitive) or None when raw is not one."""
+    if isinstance(raw, str) and raw.strip().lower() in _THEMES:
+        return raw.strip().lower()
+    return None
 
 
 def _normalize_window_state(raw: Any) -> Dict[str, Any]:
@@ -78,6 +89,9 @@ def _normalize_settings(raw: Any) -> Dict[str, Any]:
     for key in _BOOL_KEYS:
         if key in raw and isinstance(raw[key], bool):
             merged[key] = raw[key]
+    theme = _normalize_theme(raw.get("theme"))
+    if theme:
+        merged["theme"] = theme
     if "window_state" in raw:
         merged["window_state"] = _normalize_window_state(raw["window_state"])
     return merged
@@ -102,6 +116,9 @@ def save_desktop_settings(updates: Dict[str, Any], path: Optional[Path] = None) 
     for key in _BOOL_KEYS:
         if key in updates and isinstance(updates[key], bool):
             merged[key] = updates[key]
+    theme = _normalize_theme(updates.get("theme"))
+    if theme:
+        merged["theme"] = theme
     if isinstance(updates.get("window_state"), dict):
         merged["window_state"] = _normalize_window_state(
             {**merged["window_state"], **updates["window_state"]}

@@ -15,13 +15,13 @@ body {
   -webkit-user-select: none;
   font-family: 'Sora', 'Segoe UI Variable Display', 'Segoe UI', -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
-  color: #f0eee6;
+  color: var(--text);
 }
 
 :root {
-  --gold: #d3b071;
-  --gold-hi: #ebd094;
-  --ink: #171914;
+  --gold: var(--accent);
+  --gold-hi: var(--accent-hi);
+  --ink: var(--on-accent);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -38,7 +38,7 @@ body {
   width: 460px;
   height: 300px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(211, 176, 113, 0.16), rgba(211, 176, 113, 0) 70%);
+  background: radial-gradient(ellipse at center, rgba(var(--accent-rgb), 0.16), rgba(var(--accent-rgb), 0) 70%);
   filter: blur(18px);
   pointer-events: none;
   animation: halo-breathe 3.2s ease-in-out infinite;
@@ -57,11 +57,11 @@ body {
   width: 500px;
   padding: 26px 28px 22px;
   border-radius: 22px;
-  background: linear-gradient(160deg, rgba(34, 37, 29, 0.97), rgba(20, 22, 17, 0.98));
-  border: 1px solid rgba(211, 176, 113, 0.22);
+  background: linear-gradient(160deg, var(--panel-bg), var(--app-bg));
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
   box-shadow:
     0 24px 60px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 245, 220, 0.06);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   display: grid;
   grid-template-columns: 96px 1fr;
   grid-template-areas:
@@ -102,7 +102,7 @@ body {
 }
 
 .ring-track {
-  stroke: rgba(211, 176, 113, 0.14);
+  stroke: rgba(var(--accent-rgb), 0.14);
 }
 
 .ring-progress {
@@ -111,7 +111,7 @@ body {
   stroke-dasharray: 326.73;
   stroke-dashoffset: 326.73;
   transition: stroke-dashoffset 380ms var(--ease-out);
-  filter: drop-shadow(0 0 6px rgba(211, 176, 113, 0.55));
+  filter: drop-shadow(0 0 6px rgba(var(--accent-rgb), 0.55));
 }
 
 .update[data-stage='checking'] .ring,
@@ -136,9 +136,9 @@ body {
   place-items: center;
   overflow: hidden;
   border-radius: 21px 21px 7px 21px;
-  background: radial-gradient(circle at 30% 22%, rgba(42, 46, 35, 0.95), rgba(20, 22, 17, 0.96));
-  border: 1.5px solid rgba(211, 176, 113, 0.56);
-  box-shadow: 0 0 24px rgba(211, 176, 113, 0.2);
+  background: radial-gradient(circle at 30% 22%, var(--control-bg), var(--panel-bg));
+  border: 1.5px solid rgba(var(--accent-rgb), 0.56);
+  box-shadow: 0 0 24px rgba(var(--accent-rgb), 0.2);
   animation: float 3.6s ease-in-out infinite;
   transition: transform 500ms var(--ease-out), opacity 300ms ease;
 }
@@ -148,14 +148,14 @@ body {
   font-weight: 600;
   line-height: 1;
   padding-bottom: 6px;
-  color: #e4c486;
-  text-shadow: 0 2px 16px rgba(211, 176, 113, 0.5);
+  color: var(--mark);
+  text-shadow: 0 2px 16px rgba(var(--accent-rgb), 0.5);
 }
 
 .sheen {
   position: absolute;
   inset: -30%;
-  background: linear-gradient(115deg, transparent 40%, rgba(255, 240, 205, 0.28) 50%, transparent 60%);
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.24) 50%, transparent 60%);
   transform: translateX(-80%);
   animation: sheen 2.8s ease-in-out infinite;
 }
@@ -213,7 +213,7 @@ body {
   font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(211, 176, 113, 0.8);
+  color: rgba(var(--accent-rgb), 0.8);
 }
 
 .title {
@@ -227,7 +227,7 @@ body {
   margin: 6px 0 0;
   font-size: 13px;
   line-height: 1.45;
-  color: rgba(240, 238, 230, 0.62);
+  color: color-mix(in srgb, var(--text) 62%, transparent);
   max-height: 3.9em;
   overflow: hidden;
   font-variant-numeric: tabular-nums;
@@ -245,7 +245,7 @@ body {
   margin-top: 20px;
   font-size: 11px;
   letter-spacing: 0.06em;
-  color: rgba(240, 238, 230, 0.32);
+  color: color-mix(in srgb, var(--text) 32%, transparent);
 }
 
 .step {
@@ -272,12 +272,12 @@ body {
 }
 
 .step[data-state='active']::before {
-  box-shadow: 0 0 0 4px rgba(211, 176, 113, 0.18), 0 0 10px rgba(211, 176, 113, 0.7);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.18), 0 0 10px rgba(var(--accent-rgb), 0.7);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
 .step[data-state='done'] {
-  color: rgba(211, 176, 113, 0.75);
+  color: rgba(var(--accent-rgb), 0.75);
 }
 
 .update[data-stage='available'] .steps,
@@ -295,7 +295,7 @@ body {
   margin-top: 12px;
   border-radius: 999px;
   overflow: hidden;
-  background: rgba(211, 176, 113, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 
 .bar i {
@@ -303,8 +303,8 @@ body {
   inset: 0 auto 0 0;
   width: 0%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #b28c4c, var(--gold-hi));
-  box-shadow: 0 0 12px rgba(211, 176, 113, 0.6);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, #000), var(--gold-hi));
+  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.6);
   transition: width 380ms var(--ease-out);
 }
 
@@ -312,7 +312,7 @@ body {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 248, 228, 0.55), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
   transform: translateX(-100%);
   animation: shimmer 1.4s ease-in-out infinite;
 }
@@ -354,24 +354,24 @@ body {
 }
 
 .btn.primary {
-  color: #1b1c16;
+  color: var(--on-accent);
   background: linear-gradient(180deg, var(--gold-hi), var(--gold));
-  box-shadow: 0 6px 18px rgba(211, 176, 113, 0.28);
+  box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.28);
 }
 
 .btn.primary:hover {
-  background: linear-gradient(180deg, #f3dcaa, #dcb979);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-hi) 78%, #fff), var(--accent-hi));
 }
 
 .btn.ghost {
-  color: rgba(240, 238, 230, 0.75);
+  color: color-mix(in srgb, var(--text) 75%, transparent);
   background: transparent;
-  border-color: rgba(240, 238, 230, 0.14);
+  border-color: color-mix(in srgb, var(--text) 14%, transparent);
 }
 
 .btn.ghost:hover {
-  border-color: rgba(211, 176, 113, 0.45);
-  color: #f0eee6;
+  border-color: rgba(var(--accent-rgb), 0.45);
+  color: var(--text);
 }
 
 .btn[hidden] {
@@ -442,7 +442,7 @@ body {
 
 @keyframes pulse {
   50% {
-    box-shadow: 0 0 0 6px rgba(211, 176, 113, 0.08), 0 0 14px rgba(211, 176, 113, 0.9);
+    box-shadow: 0 0 0 6px rgba(var(--accent-rgb), 0.08), 0 0 14px rgba(var(--accent-rgb), 0.9);
   }
 }
 

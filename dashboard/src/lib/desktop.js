@@ -12,6 +12,7 @@ export const DEFAULT_DESKTOP_SETTINGS = {
   compact_sidebar: false,
   desktop_notifications: true,
   start_sound_enabled: true,
+  theme: 'blue',
 }
 
 export function isDesktopApp() {

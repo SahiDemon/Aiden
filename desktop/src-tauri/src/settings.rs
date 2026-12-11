@@ -35,6 +35,35 @@ impl Default for WindowState {
     }
 }
 
+pub const THEMES: [&str; 2] = ["blue", "phoenix"];
+
+fn default_theme() -> String {
+    "blue".to_string()
+}
+
+/// Lower-case and validate a theme name; anything unknown becomes "blue".
+pub fn normalize_theme(value: &str) -> String {
+    let lowered = value.trim().to_ascii_lowercase();
+    if THEMES.contains(&lowered.as_str()) {
+        lowered
+    } else {
+        default_theme()
+    }
+}
+
+/// A non-string or unknown theme must not make the whole settings file fail to parse
+/// (`load_settings` falls back to defaults on any error and would reset every setting).
+fn deserialize_theme<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value.as_str() {
+        Some(name) => normalize_theme(name),
+        None => default_theme(),
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopSettings {
     #[serde(default)]
@@ -57,6 +86,8 @@ pub struct DesktopSettings {
     pub desktop_notifications: bool,
     #[serde(default = "default_true")]
     pub start_sound_enabled: bool,
+    #[serde(default = "default_theme", deserialize_with = "deserialize_theme")]
+    pub theme: String,
     #[serde(default)]
     pub window_state: WindowState,
 }
@@ -78,6 +109,7 @@ impl Default for DesktopSettings {
             compact_sidebar: false,
             desktop_notifications: true,
             start_sound_enabled: true,
+            theme: default_theme(),
             window_state: WindowState::default(),
         }
     }
@@ -230,6 +262,12 @@ pub fn merge_settings(current: &DesktopSettings, updates: &serde_json::Value) ->
         }
         if let Some(v) = obj.get("start_sound_enabled").and_then(|v| v.as_bool()) {
             next.start_sound_enabled = v;
+        }
+        if let Some(v) = obj.get("theme").and_then(|v| v.as_str()) {
+            let lowered = v.trim().to_ascii_lowercase();
+            if THEMES.contains(&lowered.as_str()) {
+                next.theme = lowered;
+            }
         }
         if let Some(ws) = obj.get("window_state").and_then(|v| v.as_object()) {
             if let Some(w) = ws.get("width").and_then(|v| v.as_u64()) {
@@ -667,6 +705,33 @@ mod tests {
         );
         assert_eq!(clamped.window_state.width, 1500);
         assert_eq!(clamped.window_state.height, 950);
+    }
+
+    #[test]
+    fn theme_defaults_to_blue_and_tolerates_junk_without_resetting_settings() {
+        assert_eq!(DesktopSettings::default().theme, "blue");
+        let bad_type: DesktopSettings =
+            serde_json::from_str(r#"{"theme":5,"always_on_top":true}"#).unwrap();
+        assert_eq!(bad_type.theme, "blue");
+        assert!(bad_type.always_on_top);
+        let unknown: DesktopSettings = serde_json::from_str(r#"{"theme":"neon"}"#).unwrap();
+        assert_eq!(unknown.theme, "blue");
+        let phoenix: DesktopSettings = serde_json::from_str(r#"{"theme":"Phoenix"}"#).unwrap();
+        assert_eq!(phoenix.theme, "phoenix");
+        let missing: DesktopSettings = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(missing.theme, "blue");
+    }
+
+    #[test]
+    fn merge_settings_accepts_only_valid_themes() {
+        let base = DesktopSettings::default();
+        let phoenix = merge_settings(&base, &serde_json::json!({ "theme": "phoenix" }));
+        assert_eq!(phoenix.theme, "phoenix");
+        let junk = merge_settings(&phoenix, &serde_json::json!({ "theme": "neon" }));
+        assert_eq!(junk.theme, "phoenix");
+        let wrong_type = merge_settings(&phoenix, &serde_json::json!({ "theme": 7 }));
+        assert_eq!(wrong_type.theme, "phoenix");
+        assert_eq!(normalize_theme(" BLUE "), "blue");
     }
 
     #[test]

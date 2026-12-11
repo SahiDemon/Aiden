@@ -8,7 +8,7 @@ import threading
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Literal, Optional
 
 from dotenv import set_key
 from fastapi import APIRouter, HTTPException, Request
@@ -66,6 +66,7 @@ class DesktopSettingsUpdate(BaseModel):
     compact_sidebar: Optional[bool] = None
     desktop_notifications: Optional[bool] = None
     start_sound_enabled: Optional[bool] = None
+    theme: Optional[Literal["blue", "phoenix"]] = None
     window_state: Optional[Dict[str, Any]] = None
 
 

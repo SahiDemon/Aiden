@@ -47,11 +47,10 @@ pub fn dispatch_frontend_event(app: &AppHandle, detail: serde_json::Value) {
         let script = format!(
             "window.dispatchEvent(new CustomEvent('aiden-desktop', {{ detail: {json} }}));"
         );
-        if let Some(main) = app.get_webview_window("main") {
-            let _ = main.eval(&script);
-        }
-        if let Some(overlay) = app.get_webview_window("overlay") {
-            let _ = overlay.eval(&script);
+        for label in ["main", "overlay", "splash", updater::WINDOW_LABEL] {
+            if let Some(win) = app.get_webview_window(label) {
+                let _ = win.eval(&script);
+            }
         }
     }
 }

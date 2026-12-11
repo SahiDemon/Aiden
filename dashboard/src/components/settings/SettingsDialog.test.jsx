@@ -24,12 +24,12 @@ beforeEach(() => {
 })
 afterEach(()=>{ act(()=>root.unmount()); container.remove() })
 const open = async()=>act(async()=>root.render(<SettingsDialog open onOpenChange={()=>{}}/>))
-test('appearance applies blue immediately and saves the choice on this device', async()=>{
+test('appearance applies Phoenix immediately and saves the choice on this device', async()=>{
   await open()
-  const blue = [...container.querySelectorAll('button')].find(button=>button.textContent.includes('Aiden blue'))
-  act(()=>blue.click())
-  expect(document.documentElement.dataset.theme).toBe('aiden-blue')
-  expect(localStorage.getItem('aiden-theme')).toBe('aiden-blue')
+  const phoenix = [...container.querySelectorAll('button')].find(button=>button.textContent.includes('Phoenix'))
+  act(()=>phoenix.click())
+  expect(document.documentElement.dataset.theme).toBe('phoenix')
+  expect(localStorage.getItem('aiden-theme')).toBe('phoenix')
   expect(api.updateSettings).not.toHaveBeenCalled()
 })
 test('system edits send the complete settings payload to the existing save API', async()=>{
