@@ -101,3 +101,22 @@ test('dictation in text mode stays silent and does not activate the overlay', as
   expect(sendMessage).not.toHaveBeenCalled()
   expect(api.sendMessage).toHaveBeenCalledWith('Hello', false, expect.any(String))
 })
+
+test('scheduled actions render as live cards and ordinary actions as readable steps', () => {
+  const timer = { id: 't1', status: 'active', duration_seconds: 30, scheduled_time: new Date(Date.now() + 30000).toISOString(),
+    steps: [{ label: 'Play Spotify' }, { label: 'Lock the PC' }] }
+  render({ messages: [
+    { role: 'user', content: 'in 30 seconds play spotify and lock' },
+    { role: 'action', action: { type: 'kill_process', params: { name: 'Spotify.exe' } }, label: 'Close Spotify' },
+    { role: 'action', action: { type: 'fan_control', params: { target: 'off' } } },
+    { role: 'assistant', kind: 'scheduled_action', timer_id: 't1', timer, content: 'Scheduled: Play Spotify and Lock the PC.' },
+    { role: 'assistant', content: 'Saved earlier.', extra_data: { timers: [{ id: 't2', steps: ['Turn the fan off'] }] } },
+  ], timerLookup: { t1: timer }, onCancelTimer: jest.fn() })
+  expect([...container.querySelectorAll('.action-chip')].map(node => node.textContent)).toEqual(['Close Spotify', 'Turn the fan off'])
+  const cards = container.querySelectorAll('.schedule-card')
+  expect(cards).toHaveLength(2)
+  expect(cards[0].textContent).toContain('Lock the PC')
+  expect(cards[0].querySelector('.schedule-cancel')).not.toBeNull()
+  expect(cards[1].textContent).toContain('Turn the fan off')
+  expect(container.textContent).not.toContain('schedule media_control')
+})

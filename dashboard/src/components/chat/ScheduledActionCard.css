@@ -1,0 +1,107 @@
+/* Scheduled action card: chat message and the scheduled-actions dock share it.
+   Colours come from the theme variables, so Blue, Phoenix and AMOLED all apply. */
+.schedule-card {
+  --schedule-tone: var(--amber);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--theme-line);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(var(--accent-rgb), .09), transparent 60%),
+    var(--subtle-bg);
+  padding: 14px 16px 12px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.schedule-chat { max-width: 440px; margin-top: 14px; animation: arrive .25s ease-out; }
+.schedule-card.is-done { --schedule-tone: var(--accent-hi); }
+.schedule-card.is-failed, .schedule-card.is-missed { --schedule-tone: var(--danger); }
+.schedule-card.is-cancelled, .schedule-card.is-unknown { --schedule-tone: var(--quiet); }
+.schedule-card.is-cancelled .step-label, .schedule-card.is-missed .step-label { color: var(--quiet); }
+
+.schedule-head { display: flex; align-items: center; gap: 11px; }
+.schedule-glyph {
+  display: grid; place-items: center; flex-shrink: 0;
+  width: 32px; height: 32px; border-radius: 10px;
+  color: var(--schedule-tone);
+  background: color-mix(in srgb, var(--schedule-tone) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--schedule-tone) 28%, transparent);
+}
+.schedule-heading { min-width: 0; flex: 1; }
+.schedule-kicker { margin: 0; font-size: 9px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--quiet); }
+.schedule-due { margin: 3px 0 0; font-size: 12px; font-weight: 600; color: var(--ink); }
+
+.schedule-status {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  padding: 4px 9px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; letter-spacing: .3px;
+  color: var(--schedule-tone);
+  background: color-mix(in srgb, var(--schedule-tone) 12%, transparent);
+}
+.schedule-status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status-waiting i, .status-running i { animation: breathe 1.5s ease-in-out infinite; }
+
+.schedule-clock { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 8px; }
+.schedule-countdown {
+  font-family: 'Sora', sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -1px;
+  font-variant-numeric: tabular-nums; line-height: 1; color: var(--ink);
+}
+.schedule-clock span { font-size: 11px; color: var(--quiet); }
+
+.schedule-progress { height: 3px; margin: 12px 0 4px; border-radius: 3px; background: var(--control-bg); overflow: hidden; }
+.schedule-clock + .schedule-progress { margin-top: 0; }
+.schedule-progress i {
+  display: block; height: 100%; border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--schedule-tone) 55%, transparent), var(--schedule-tone));
+  transition: width 1s linear;
+}
+
+.schedule-steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.schedule-steps li { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
+.schedule-steps li + li::before {
+  content: ''; position: absolute; left: 10px; top: -6px; height: 10px; width: 1px; background: var(--theme-line);
+}
+.step-mark {
+  display: grid; place-items: center; flex-shrink: 0;
+  width: 21px; height: 21px; border-radius: 50%;
+  font-size: 10px; font-weight: 700; color: var(--quiet);
+  border: 1px solid var(--theme-line); background: var(--control-bg);
+}
+.step-done .step-mark { color: var(--on-accent); background: var(--amber); border-color: var(--amber); }
+.step-failed .step-mark { color: #fff; background: var(--danger); border-color: var(--danger); }
+.step-running .step-mark { color: var(--amber); border-color: var(--amber); }
+.step-skipped .step-mark { opacity: .55; }
+.step-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 2px; }
+.step-label { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.step-detail, .schedule-error { font-size: 11px; line-height: 1.5; color: var(--danger-soft); }
+.schedule-error { margin: 8px 0 0; }
+
+.schedule-foot { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--theme-line); }
+.schedule-cancel {
+  border: 0; border-radius: 8px; padding: 6px 11px;
+  background: transparent; color: var(--quiet); font-size: 11px; font-weight: 600;
+  transition: background-color .15s ease, color .15s ease;
+}
+.schedule-cancel:hover:not(:disabled) { background: rgba(var(--danger-rgb), .12); color: var(--danger-soft); }
+.schedule-cancel:disabled { opacity: .55; cursor: not-allowed; }
+
+.schedule-spin { animation: schedule-spin 1s linear infinite; }
+@keyframes schedule-spin { to { transform: rotate(360deg); } }
+
+/* Dock variant: the card sits inside the scheduled-actions panel. */
+.schedule-dock { border-radius: 12px; padding: 12px 14px 10px; }
+.schedule-dock .schedule-countdown { font-size: 24px; }
+
+/* Ordinary actions in the conversation: one quiet line of readable steps. */
+.action-strip { display: flex; flex-wrap: wrap; gap: 6px; max-width: 710px; margin: -10px auto 0; padding: 0 0 6px; }
+.action-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--theme-line); background: var(--subtle-bg);
+  color: var(--quiet); font-size: 11px;
+}
+.action-chip svg { color: var(--amber); }
+
+@media (prefers-reduced-motion: reduce) {
+  .schedule-chat, .schedule-progress i, .status-waiting i, .status-running i, .schedule-spin { animation: none; transition: none; }
+}

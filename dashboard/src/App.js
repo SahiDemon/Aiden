@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react'
+import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { MessageSquare, Waves, Radio, Plus, History, Settings, Activity, Monitor, X, Check, Fan, Zap } from 'lucide-react'
 import { Toaster, toast } from 'react-hot-toast'
 import ChatInterface from './components/chat/ChatInterface'
 import DesktopTitlebar from './components/layout/DesktopTitlebar'
-import TimerDisplay from './components/TimerDisplay'
+import TimerDisplay, { cancelScheduledAction } from './components/TimerDisplay'
 import RemoteConfirm from './components/RemoteConfirm'
 import SystemStats from './components/system/SystemStats'
 import SmartDeviceCard from './components/smart-home/SmartDeviceCard'
@@ -45,7 +45,7 @@ function App() {
   const notificationsRef = useRef(true)
   const prevBoosterActiveRef = useRef(null)
   const { connected, messages: incoming, voiceActivity, systemMetrics, deviceUpdates, speakingText,
-    timerUpdates, boosterUpdate, confirmations, dismissConfirmation, audioBlocked, audioError, unlockAudio, resumeAudio, audioEnabled, toggleAudio, sendMessage } = useWebSocket()
+    timerUpdates, timerStates, boosterUpdate, confirmations, dismissConfirmation, audioBlocked, audioError, unlockAudio, resumeAudio, audioEnabled, toggleAudio, sendMessage } = useWebSocket()
 
   useEffect(() => {
     notificationsRef.current = Boolean(desktopSettings.desktop_notifications)
@@ -146,7 +146,8 @@ function App() {
     seen.current = incoming.length
     if (fresh.length) setMessages(previous => {
       const next = [...previous]
-      fresh.filter(message => message.role !== 'action').forEach(message => {
+      // A scheduled_command row is shown by its own live card instead.
+      fresh.filter(message => message.role !== 'action' || message.action?.type !== 'scheduled_command').forEach(message => {
         const index = message.client_message_id ? next.findIndex(existing => existing.client_message_id === message.client_message_id && existing.role === message.role) : -1
         if (index >= 0) next[index] = { ...next[index], ...message, delivery: 'sent' }
         else next.push(message)
@@ -168,6 +169,10 @@ function App() {
   }, [])
 
   useEffect(() => { if (connected) refreshTimers() }, [connected, timerUpdates, refreshTimers])
+
+  // Latest known state of every timer: live events win over the active list.
+  const timerLookup = useMemo(() => ({ ...Object.fromEntries(timers.map(timer => [timer.id, timer])), ...timerStates }), [timers, timerStates])
+  const cancelTimer = useCallback(id => cancelScheduledAction(id, refreshTimers), [refreshTimers])
 
   const working = busy || ['processing', 'listening', 'speaking'].includes(voiceActivity?.status)
 
@@ -285,7 +290,7 @@ function App() {
         <div className="workspace-main">
           <header className="workspace-header"><div><span className="mobile-brand">aiden / </span>{mode === 'voice' ? 'Voice studio' : mode === 'live' ? 'Live' : mode === 'booster' ? 'Game Booster' : 'Conversation'}<span className="header-divider">/</span><span className="header-muted">Your everyday, assisted</span></div><div className="header-actions"><span className={`connection-pill ${connected ? 'connected' : ''}`}><i className="status-dot" />{connected ? 'PC connected' : 'PC offline'}</span><button className={`icon-button ${panel ? 'selected' : ''}`} aria-label="Toggle PC and devices" aria-expanded={panel} onClick={() => setPanel(!panel)}><Activity size={19} /></button></div></header>
           <TimerDisplay timers={timers} onTimerUpdate={refreshTimers} />
-          <main id="conversation" className="conversation-workspace desktop-view" style={(mode === 'live' || mode === 'booster') ? { display: 'none' } : undefined}><ChatInterface key={session} messages={messages} connected={connected} voiceActivity={voiceActivity} speakingText={speakingText} mode={(mode === 'live' || mode === 'booster') ? 'chat' : mode} setMode={setMode} onBusyChange={setBusy} onOutgoing={addOutgoing} onCompleted={completeOutgoing} audioBlocked={audioBlocked} audioError={audioError} unlockAudio={unlockAudio} resumeAudio={resumeAudio} audioEnabled={audioEnabled} toggleAudio={toggleAudio} sendMessage={sendMessage} /></main>
+          <main id="conversation" className="conversation-workspace desktop-view" style={(mode === 'live' || mode === 'booster') ? { display: 'none' } : undefined}><ChatInterface key={session} messages={messages} connected={connected} voiceActivity={voiceActivity} speakingText={speakingText} mode={(mode === 'live' || mode === 'booster') ? 'chat' : mode} setMode={setMode} onBusyChange={setBusy} onOutgoing={addOutgoing} onCompleted={completeOutgoing} audioBlocked={audioBlocked} audioError={audioError} unlockAudio={unlockAudio} resumeAudio={resumeAudio} audioEnabled={audioEnabled} toggleAudio={toggleAudio} sendMessage={sendMessage} timerLookup={timerLookup} onCancelTimer={cancelTimer} /></main>
           {mode === 'live' && <main id="live" className="conversation-workspace desktop-view"><Suspense fallback={<div className="dialog-loading" role="status">Opening Live…</div>}><LivePage onLiveChange={setLiveActive} /></Suspense></main>}
           {mode === 'booster' && <main id="booster" className="conversation-workspace desktop-view"><Suspense fallback={<div className="dialog-loading" role="status">Opening Game Booster…</div>}><BoosterPage connected={connected} boosterUpdate={boosterUpdate} onActiveChange={setBoosterActive} /></Suspense></main>}
           <nav className="mobile-nav" aria-label="Mobile workspace"><button className={mode === 'chat' && !panel ? 'selected' : ''} onClick={() => showMode('chat')}><MessageSquare size={20} />Chat</button><button className={mode === 'voice' && !panel ? 'selected' : ''} onClick={() => showMode('voice')}><Waves size={20} />Voice</button><button className={`nav-live ${mode === 'live' && !panel ? 'selected' : ''}`} onClick={() => showMode('live')} aria-current={mode === 'live' ? 'page' : undefined}><Radio size={20} />Live{liveActive && <span className="nav-live-dot" aria-hidden="true" />}</button><button className={`nav-live ${mode === 'booster' && !panel ? 'selected' : ''}`} onClick={() => showMode('booster')} aria-current={mode === 'booster' ? 'page' : undefined}><Zap size={20} />Boost{boosterActive && <span className="nav-live-dot" aria-hidden="true" />}</button><button className={panel ? 'selected' : ''} onClick={() => setPanel(!panel)} aria-expanded={panel}><Fan size={20} />Devices</button><button onClick={() => setShowHistory(true)}><History size={20} />History</button><button onClick={() => openSettings(null)}><Settings size={20} />Settings</button></nav>

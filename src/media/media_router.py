@@ -36,6 +36,7 @@ _SPOTIFY_DUCK_DEADLINE_SECONDS = 15.0
 # then back off while allowing up to 30 seconds for device registration.
 _SPOTIFY_DESKTOP_POLL_DELAYS_SECONDS = (1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0)
 _JELLYFIN_PLAYER_POLL_DELAYS_SECONDS = (1.0, 1.0, 2.0, 2.0, 3.0, 3.0)
+_PLAY_WITH_VOLUME_ACTIONS = frozenset({"play", "resume", "play_track", "play_playlist", "play_liked_songs"})
 
 
 def _normalized_jellyfin_title(value: str) -> str:
@@ -153,6 +154,7 @@ class MediaRouter:
                 action, query, entity_type, volume,
                 device_name or (selected or {}).get("device_name"),
             )
+            result = await self._apply_play_volume(result, action, volume)
         elif target == "jellyfin":
             result = await self._handle_jellyfin(
                 action, query, volume=volume,
@@ -160,6 +162,7 @@ class MediaRouter:
             )
         elif await self._spotify_is_active():
             result = await self._handle_spotify(action, query, entity_type, volume, device_name)
+            result = await self._apply_play_volume(result, action, volume)
         else:
             result = await self.browser_controller.control(action_alias(action), None, query)
         if result[0]:
@@ -167,6 +170,26 @@ class MediaRouter:
                 self._last_media_context = {**selected, "seen_at": time.monotonic()}
             self._preserve_requested_playback(action, target, selected)
         return result
+
+    async def _apply_play_volume(self, result: Tuple[bool, dict], action: str, volume: Optional[int]) -> Tuple[bool, dict]:
+        """"Play Spotify at 100%": playback alone ignored the volume, so set it afterwards."""
+        if not result[0] or volume is None or action not in _PLAY_WITH_VOLUME_ACTIONS:
+            return result
+        level = max(0, min(100, int(volume)))
+        try:
+            await self.spotify_client.set_volume(level)
+        except Exception as exc:
+            logger.warning("Spotify started but the volume could not be set: %s", exc)
+            message = dict(result[1] or {})
+            message["message"] = f"{message.get('message', 'Spotify started.')} I couldn't set the volume to {level}%."
+            return False, message
+        payload = dict(result[1] or {})
+        payload["message"] = f"{payload.get('message', 'Spotify started.')} Volume set to {level}%."
+        return True, payload
+
+    def note_spotify_closed(self) -> None:
+        """The Spotify app was closed on request: do not resume it after listening."""
+        self._spotify_playback_revision = getattr(self, "_spotify_playback_revision", 0) + 1
 
     def _preserve_requested_playback(self, action: str, target: Optional[str], selected: Optional[dict]) -> None:
         """Automatic restoration must not undo an explicit pause/resume/skip."""

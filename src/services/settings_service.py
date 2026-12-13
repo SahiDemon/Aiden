@@ -203,8 +203,9 @@ async def save_settings_payload(payload: Dict[str, Any], user_id: str = "default
     )
     set_prompt_overrides(prompts)
     set_settings_overrides(overrides)
+    # .env first: it wins over saved secrets on reload, so it must hold the new ones.
+    sync_settings_to_env(validated)
     reload_settings()
-    sync_settings_to_env(get_settings())
     return _build_settings_payload(get_settings(), {**overrides, "prompts": prompts})
 
 

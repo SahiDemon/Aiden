@@ -165,16 +165,42 @@ def effective_command(command: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
     return command, True
 
 
+def effective_commands(command: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], bool]:
+    """Every command the executor will actually run for this one, and whether it runs later.
+
+    A scheduled request is resolved with the executor's own resolver, so each of its steps
+    (including the older compact shapes such as action="shell_command") is gated exactly as
+    it will run. If it cannot be resolved the executor rejects it too, and the request itself
+    is returned so callers still treat it as unclassified rather than safe.
+    """
+    if command.get("type") != "scheduled_command":
+        return [command], False
+    from src.execution.scheduled_steps import resolve_steps
+
+    steps, _error = resolve_steps(command.get("params") or {})
+    if steps:
+        return steps, True
+    return [command], True
+
+
 def requires_confirmation(command: Dict[str, Any]) -> Optional[str]:
-    """Return the exact thing to approve if this command must be confirmed first."""
-    eff, later = effective_command(command)
+    """Return the exact thing to approve if this command (or any scheduled step) must be confirmed."""
+    steps, later = effective_commands(command)
+    summaries = [summary for step in steps if (summary := _step_confirmation(step, later))]
+    return "; ".join(dict.fromkeys(summaries)) or None
+
+
+def _step_confirmation(eff: Dict[str, Any], later: bool) -> Optional[str]:
     ctype = eff["type"]
     params = eff.get("params") or {}
     suffix = " later" if later else ""
     action = str(params.get("action", "")).lower()
+    if ctype == "scheduled_command":
+        # Not resolvable into steps: the executor will reject it, but never call it safe.
+        return "run a scheduled action I could not check"
     if ctype == "system_command" and action in POWER_ACTIONS:
         return f"{action} the PC{suffix}"
-    if ctype == "system_command" and action == "empty_recycle_bin":
+    if ctype == "system_command" and action in {"empty_recycle_bin", "clear_recycle_bin"}:
         return f"permanently empty the Recycle Bin{suffix}"
     if ctype == "kill_process":
         return f"close {params.get('name', 'that program')}{suffix}"
@@ -189,7 +215,7 @@ def requires_confirmation(command: Dict[str, Any]) -> Optional[str]:
 
 def needs_screen_confirmation(command: Dict[str, Any]) -> bool:
     """Free-text arguments come from the model (possibly prompt-injected), so a spoken yes is not enough."""
-    return effective_command(command)[0]["type"] in SCREEN_ONLY_TYPES
+    return any(step["type"] in SCREEN_ONLY_TYPES for step in effective_commands(command)[0])
 
 
 def validate_scheduled(command: Dict[str, Any]) -> Optional[str]:
@@ -212,13 +238,13 @@ MAX_FREE_TEXT = 500
 
 def unsafe_text(command: Dict[str, Any]) -> Optional[str]:
     """Free-text fields shown to the user for approval must be fully visible and plain."""
-    eff, _later = effective_command(command)
-    params = eff.get("params") or {}
-    for field in ("command", "name"):
-        value = params.get(field)
-        if isinstance(value, str) and eff["type"] in {"shell_command", "kill_process"}:
-            if len(value) > MAX_FREE_TEXT or _CONTROL_CHARS.search(value) or _WHITESPACE_RUN.search(value):
-                return "That text contains unusual characters or is too long to approve safely."
+    for eff in effective_commands(command)[0]:
+        params = eff.get("params") or {}
+        for field in ("command", "name"):
+            value = params.get(field)
+            if isinstance(value, str) and eff["type"] in {"shell_command", "kill_process"}:
+                if len(value) > MAX_FREE_TEXT or _CONTROL_CHARS.search(value) or _WHITESPACE_RUN.search(value):
+                    return "That text contains unusual characters or is too long to approve safely."
     return None
 
 

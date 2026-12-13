@@ -81,13 +81,23 @@ def command_action_error(command: Any) -> str | None:
         }
         if operation is not None and (not isinstance(operation, str) or operation not in allowed_operations):
             return f"Unsupported fan action {operation!r}. Supported actions: {', '.join(sorted(allowed_operations))}."
-    if kind == "scheduled_command" and params.get("command") is not None:
-        nested = params["command"]
-        if isinstance(nested, dict) and nested.get("type") in {
-            "scheduled_command", "cancel_timer", "update_timer", "self_termination", "restart_application",
-        }:
-            return "That command type cannot be scheduled."
-        return command_action_error(nested)
+    if kind == "scheduled_command" and (params.get("command") is not None or params.get("commands") is not None):
+        steps = params.get("commands")
+        if steps is not None:
+            if params.get("command") is not None:
+                return "Use either command or commands for a scheduled request, not both."
+            if not isinstance(steps, list) or not steps:
+                return "commands must be a non-empty list of commands."
+        else:
+            steps = [params["command"]]
+        for nested in steps:
+            if isinstance(nested, dict) and nested.get("type") in {
+                "scheduled_command", "cancel_timer", "update_timer", "self_termination", "restart_application",
+            }:
+                return "That command type cannot be scheduled."
+            error = command_action_error(nested)
+            if error:
+                return error
     return None
 
 

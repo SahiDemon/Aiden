@@ -32,7 +32,8 @@ async def test_scheduled_command_stores_a_normal_command_without_running_it():
     })
 
     assert success is True
-    assert "Timer created" in response
+    assert response["message"].startswith("Timer created")
+    assert response["steps"] == ["Turn the fan off"]
     assert scheduled == [{
         "action": "fan_control",
         "duration_seconds": 300,

@@ -932,6 +932,18 @@ async def get_active_timers(user_id: str = "default"):
         logger.error(f"Error getting timers: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/api/v1/timers/{timer_id}")
+async def get_timer(timer_id: str):
+    """One timer, finished or not, so a chat card restored from history shows its outcome."""
+    from src.execution.timer_scheduler import get_timer_scheduler
+
+    timer_scheduler = await get_timer_scheduler()
+    timer = await timer_scheduler.get_timer(timer_id)
+    if not timer:
+        raise HTTPException(status_code=404, detail="Timer not found")
+    return {"success": True, "timer": timer}
+
+
 @app.delete("/api/v1/timers/{timer_id}")
 async def cancel_timer(timer_id: str):
     """Cancel a specific timer"""

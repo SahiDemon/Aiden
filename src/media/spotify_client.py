@@ -216,7 +216,7 @@ class SpotifyClient:
             "client_id": cfg.client_id,
             "response_type": "code",
             "redirect_uri": "http://127.0.0.1:8888/callback",
-            "scope": "user-read-playback-state user-modify-playback-state user-read-currently-playing",
+            "scope": "user-read-playback-state user-modify-playback-state user-read-currently-playing user-library-read",
         }
         auth_url = "https://accounts.spotify.com/authorize?" + urllib.parse.urlencode(params)
         open_url(auth_url)
@@ -297,6 +297,15 @@ class SpotifyClient:
             # Token expired unexpectedly, refresh and retry once
             logger.info("Spotify token expired - refreshing.")
             await self._refresh_access_token()
+            headers["Authorization"] = f"Bearer {self._access_token}"
+            response = await self._client.request(method, url, params=params, json=json_body, headers=headers)
+
+        # A login made before a permission was added cannot use it: sign in again, once.
+        if (response.status_code == 403 and "Insufficient client scope" in response.text
+                and not getattr(self, "_scope_reauth_tried", False)):
+            self._scope_reauth_tried = True
+            logger.info("Spotify login is missing a permission - signing in again.")
+            await self._interactive_auth_flow()
             headers["Authorization"] = f"Bearer {self._access_token}"
             response = await self._client.request(method, url, params=params, json=json_body, headers=headers)
 

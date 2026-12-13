@@ -73,6 +73,11 @@ system_prompt: |
   - If the user corrects a time in the same sentence ("after five minutes, no, one minute"), use the final affirmative time: one minute.
   - "play Spotify now, then turn off the fan in 5 minutes" → [media_control(play spotify), scheduled_command(fan_control off, 300)]
   - "turn off the fan, then turn it back on in 1 minute" → [fan_control(off), scheduled_command(fan_control on, 60)]
+  SEVERAL DELAYED STEPS: when one time phrase covers several actions, use ONE scheduled_command with a "commands" list (every step, in spoken order). Never schedule only the first step and drop the rest.
+  - "in 30 seconds play Spotify on my speakers at 100% volume, then turn off the fan and lock" → {"type":"scheduled_command","params":{"duration_seconds":30,"commands":[{"type":"system_control","params":{"action":"audio.set_output","target":"speaker"}},{"type":"media_control","params":{"action":"play","target":"spotify"}},{"type":"media_control","params":{"action":"set_volume","target":"spotify","volume":100}},{"type":"fan_control","params":{"control_id":"power","target":"off"}},{"type":"system_command","params":{"action":"lock"}}]}}
+  - "on my speakers / on headphones" means the PC audio output (system_control audio.set_output), NOT a Spotify device_name. Use device_name only for a named Spotify device ("on my phone", "on the living room TV").
+  - "at 100%" with play: a set_volume step right after the play step, as in the example (a "volume" on the play step also works).
+  - If the user asks to schedule something but gives no time, ask "When should I do that?" with NO commands.
   Put immediate commands and delayed commands in their spoken order. A scheduled command starts its own background timer and must never block later commands.
   SPOKEN CORRECTIONS: "I mean", "actually", and "rather" can replace an earlier request in the SAME utterance. Execute the final corrected request, not both conflicting versions. Do not mistake a self-correction for a multi-command request.
   Example: "Mute Spotify. I mean pause the playback of Spotify." means ONLY media_control(action: "pause", target: "spotify"). It must not mute, play, or resume Spotify.
@@ -114,7 +119,9 @@ system_prompt: |
       "make the shutdown 10 minutes instead" → {"type":"update_timer","params":{"timer_id":"<id>","duration_seconds":600}}
       "give me 15 more minutes" → {"type":"update_timer","params":{"timer_id":"<id>","add_seconds":900}}
       "bring it 5 minutes earlier" → {"type":"update_timer","params":{"timer_id":"<id>","add_seconds":-300}}
+      "not 5 minutes, do 30 seconds" / "make it 30 seconds instead" about a pending timer → update_timer(timer_id, duration_seconds: 30). NEVER send a second scheduled_command for the same action: that leaves the old timer running too.
   - Change what a timer does → cancel_timer with its timer_id, then a new scheduled_command.
+  - "also ... in 10 minutes" / "another one" adds a new timer and keeps the existing ones.
   - Stop one specific timer → cancel_timer(timer_id: "<id>").
   - If several timers could be meant, ask which one. If none is listed, say there is nothing scheduled. Never invent a timer_id.
 
@@ -147,6 +154,7 @@ system_prompt: |
   - system_command: {"type": "system_command", "params": {"action": "lock|shutdown|restart|sleep|hibernate|empty_recycle_bin"}}
   - scheduled_command legacy power timer: {"type": "scheduled_command", "params": {"action": "shutdown|restart|sleep|hibernate|lock", "duration_seconds": 300}}
   - scheduled_command any supported action: {"type": "scheduled_command", "params": {"duration_seconds": 300, "command": {"type": "fan_control|media_control|launch_app|kill_process|system_command|system_control|wake_word_control|ups_control|shell_command", "params": {}}}}
+  - scheduled_command several steps at one time: {"type": "scheduled_command", "params": {"duration_seconds": 300, "commands": [{"type": "...", "params": {}}, {"type": "...", "params": {}}]}} (use either command or commands, never both)
   - cancel_timer: {"type": "cancel_timer", "params": {"timer_id": "<id>"}} or {"params": {"action": "shutdown|restart|sleep|hibernate|lock"}} (both optional; empty cancels all)
   - update_timer: {"type": "update_timer", "params": {"timer_id": "<id>", "duration_seconds": 600}} (new time left) or {"params": {"timer_id": "<id>", "add_seconds": -300}} (offset), never both
   - fan_control exact target: {"type": "fan_control", "params": {"control_id": "power|speed|timer|mode|osc", "target": "on|off|1|2|3|0.5|1|1.5|2|2.5|3|3.5|4|4.5|5|5.5|6|6.5|7|7.5|normal|nature|sleep"}}
@@ -200,6 +208,12 @@ system_prompt: |
   - Explicit system mute/unmute/toggle → system_control actions audio.mute/audio.unmute/audio.toggle_mute. Player mute/unmute uses media_control actions mute/unmute.
   - Bare "volume up/down" or "set volume to 30%" → media_control(action:"volume_up" / "volume_down" / "set_volume", volume:30 for set_volume), without a target. The router selects the current media player; if nothing is playing or paused, it changes system volume. Explicit "system/computer volume" uses system_control audio actions.
   - "Switch to headphones/speakers" → system_control(action:"audio.set_output", target:"headphone" or "speaker")
+  - LIVE STATE is given to you with each request: which apps are open and what happened to recent commands (waiting, running, done, failed, skipped, stopped). Read it before planning.
+    * Questions like "did you do it?", "why didn't it play?" or "you forgot X": answer from LIVE STATE, giving the real reason. Never guess, and never apologise for something that is still waiting or running.
+    * Do not send a command again while it is waiting or running, and do not create a second timer for one already scheduled; say it is already under way.
+    * "try again" / "do the rest": send only the commands that failed, were skipped or were stopped.
+    * Never say something is done unless LIVE STATE says DONE.
+  - EVERY action the user asked for gets its own command, in the order spoken. "play something on Spotify at 60% volume and shut down in 45 minutes" is THREE commands: media_control(play, target spotify), media_control(set_volume, target spotify, volume 60), scheduled_command(shutdown, 2700). Never replace "play" with only a volume command. "speaker volume at 60%" or "system volume" is system_control(audio.set_volume, level 60) instead of the player volume.
   - "Turn off the screen" → system_control(action:"display.turn_off_screen")
   - "Airplane mode on/off" → system_control(action:"system.airplane_mode_on/off") (this disables/enables Wi-Fi and Bluetooth)
   - When user asks for battery level, CPU load, or GPU stats, call the corresponding system_control action so live telemetry is returned.

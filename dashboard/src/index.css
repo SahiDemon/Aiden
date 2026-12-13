@@ -302,11 +302,9 @@ button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid
 
 /* Scheduled actions float beside the conversation on desktop and sit in the page flow on phones. */
 .workspace-main { position: relative; }
-.timer-dock { position: absolute; top: 96px; right: 24px; width: 320px; z-index: 20; }
+.timer-dock { position: absolute; top: 96px; right: 24px; width: 340px; z-index: 20; }
 @media (max-width: 760px) {
   .timer-dock { position: static; width: auto; flex-shrink: 0; margin: 10px 16px 0; }
-  .timer-dock > button { padding: 10px 12px; box-shadow: none; }
-  .timer-dock > div { box-shadow: none; }
   .timer-dock .timer-list { max-height: 40dvh; }
   .device-panel { width: 100%; bottom: calc(60px + max(6px, env(safe-area-inset-bottom))); border-left: 0; padding-bottom: 28px; }
 }
