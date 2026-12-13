@@ -28,6 +28,7 @@ export const useWebSocket = (url) => {
   const [deviceUpdates, setDeviceUpdates] = useState(null)
   const [speakingText, setSpeakingText] = useState('')
   const [timerUpdates, setTimerUpdates] = useState(null)
+  const [timerStates, setTimerStates] = useState({})
   const [boosterUpdate, setBoosterUpdate] = useState(null)
   const [confirmations, setConfirmations] = useState([])
   const [audioBlocked, setAudioBlocked] = useState(false)
@@ -297,6 +298,14 @@ export const useWebSocket = (url) => {
               setTimerUpdates(data.data)
               break
 
+            case 'timer_event':
+              // One timer's latest state (scheduled, updated, fired, progress, completed, failed, cancelled).
+              if (data.data?.timer?.id) {
+                const timer = data.data.timer
+                setTimerStates(prev => ({ ...prev, [timer.id]: timer }))
+              }
+              break
+
             case 'booster_update':
               setBoosterUpdate(data.data)
               break
@@ -388,6 +397,7 @@ export const useWebSocket = (url) => {
     deviceUpdates,
     speakingText,
     timerUpdates,
+    timerStates,
     boosterUpdate,
     confirmations,
     dismissConfirmation: id => setConfirmations(prev => prev.filter(item => item.id !== id)),

@@ -9,6 +9,7 @@ from datetime import datetime
 from contextlib import asynccontextmanager
 
 # CRITICAL: Import event loop policy FIRST
+from src.version import VERSION
 from src.utils.event_loop import ensure_selector_event_loop  # noqa: F401  (importing it sets the Windows event loop policy)
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Request, Response
@@ -250,7 +251,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Aiden AI Assistant API",
     description="API for Aiden voice assistant with context-aware conversations",
-    version="2.1.0",
+    version=VERSION,
     lifespan=lifespan
 )
 
@@ -304,7 +305,7 @@ async def health_check():
         return {
             "status": "setup_required",
             "app": "Aiden AI Assistant",
-            "version": "2.1.0",
+            "version": VERSION,
             "services": {"database": False, "redis": False, "ai": False, "esp32": False},
             "timestamp": datetime.now().isoformat(),
         }
@@ -349,7 +350,7 @@ async def health_check():
     return {
         "status": status,
         "app": "Aiden AI Assistant",
-        "version": "2.1.0",
+        "version": VERSION,
         "services": services_health,
         "timestamp": datetime.now().isoformat()
     }
@@ -932,6 +933,18 @@ async def get_active_timers(user_id: str = "default"):
         logger.error(f"Error getting timers: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.get("/api/v1/timers/{timer_id}")
+async def get_timer(timer_id: str):
+    """One timer, finished or not, so a chat card restored from history shows its outcome."""
+    from src.execution.timer_scheduler import get_timer_scheduler
+
+    timer_scheduler = await get_timer_scheduler()
+    timer = await timer_scheduler.get_timer(timer_id)
+    if not timer:
+        raise HTTPException(status_code=404, detail="Timer not found")
+    return {"success": True, "timer": timer}
+
+
 @app.delete("/api/v1/timers/{timer_id}")
 async def cancel_timer(timer_id: str):
     """Cancel a specific timer"""
@@ -1116,7 +1129,7 @@ except Exception:
         return {
             "status": "online",
             "app": "Aiden AI Assistant",
-            "version": "2.1.0",
+            "version": VERSION,
             "timestamp": datetime.now().isoformat(),
             "note": "Dashboard not built. Run 'npm run build' in dashboard folder."
         }

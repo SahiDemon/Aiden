@@ -13,6 +13,8 @@ from src.ai.gemini_client import get_gemini_client
 from src.ai.ollama_client import get_ollama_client
 from src.core.context_manager import get_context_manager
 from src.execution.command_executor import get_command_executor
+from src.execution.activity_log import current_request
+from src.execution.command_order import plan_interrupted
 from src.utils.command_capabilities import plan_action_errors
 from src.speech.expression import (
     ensure_expression, expressionize, parse_tone, startup_greeting, strip_expression,
@@ -26,6 +28,7 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+from src.core import live_state
 from src.core.assistant_helpers import (
     _normalize_intent_text,
     _repair_contextual_media_request,
@@ -43,8 +46,10 @@ from src.core.assistant_helpers import (
     _has_explicit_jellyfin_provider,
     _is_capability_refusal,
     _needs_action_repair,
+    missing_requested_actions,
     _has_jellyfin_play_command,
     _validated_ai_commands,
+    incomplete_command_question,
     extract_jellyfin_movie_request,
     should_retry_listen_after_idle,
     infer_simple_fan_command,
@@ -157,8 +162,13 @@ class AidenAssistant:
         self.is_processing = False
         self._speak_tasks = set()
         self._current_request_task = None
+        self._plan_tasks: set = set()
         self._is_listening = False
-        
+
+        # Fired timers say what they do through this assistant, so they wait for the user.
+        from src.execution.timer_scheduler import register_announcer
+        register_announcer(self._announce_scheduled)
+
         logger.info(f"Aiden Assistant initialized with {self.settings.app.llm_provider.upper()} LLM")
 
     async def _play_wake_acknowledgement(self) -> None:
@@ -514,11 +524,84 @@ class AidenAssistant:
         if immediate:
             results.extend(await self.executor.execute_multiple(immediate))
         if deferred:
-            await asyncio.shield(speech_task)
+            # wait() rather than await: a barge-in cancels the speech, not the commands.
+            await asyncio.wait([speech_task])
             if getattr(self, "tts", None) is not None:
                 await self._wait_for_voice_output()
             results.extend(await self.executor.execute_multiple(deferred))
         return results
+
+    async def _run_plan(self, execution) -> List[Dict[str, Any]]:
+        """Run a request's commands so that speaking again does not drop the rest.
+
+        A newer request cancels the task that asked, not the commands: they finish
+        in the background. Only a shutdown/restart that has not happened yet is
+        cancelled, so the user can still stop it. The Stop control cancels all.
+        """
+        interrupted = asyncio.Event()
+        token = plan_interrupted.set(interrupted)
+        try:
+            task = asyncio.create_task(execution)  # copies the context, including the flag
+        finally:
+            plan_interrupted.reset(token)
+        if not hasattr(self, "_plan_tasks"):
+            self._plan_tasks = set()
+        self._plan_tasks.add(task)
+        task.add_done_callback(self._plan_tasks.discard)
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if not task.done():
+                interrupted.set()
+                logger.info("New request while commands were running; finishing the remaining commands")
+                task.add_done_callback(self._report_background_plan)
+            raise
+
+    def _report_background_plan(self, task: "asyncio.Task") -> None:
+        """Tell the chat about anything that failed after the request was interrupted."""
+        if task.cancelled():
+            return
+        if task.exception() is not None:
+            logger.error("Background commands failed: %s", task.exception())
+            return
+        failed = [result for result in task.result() if not result.get("success")]
+        if not failed:
+            return
+        for result in failed:
+            logger.warning("Command failed after interruption (%s): %s", result.get("command"),
+                           result.get("error") or result.get("response_data"))
+        names = ", ".join(str(result.get("command", "a command")).replace("_", " ") for result in failed)
+        report = asyncio.get_running_loop().create_task(
+            self._tell_user(f"From your earlier request, this did not run: {names}."))
+        self._plan_tasks.add(report)
+        report.add_done_callback(self._plan_tasks.discard)
+
+    async def _tell_user(self, text: str) -> None:
+        """Show a message the user did not ask for, and say it once nothing else is going on."""
+        await self._broadcast_assistant_message(text, "local", None)
+        for _ in range(60):
+            request = getattr(self, "_current_request_task", None)
+            if not getattr(self, "_is_listening", False) and (request is None or request.done()):
+                await self._speak_async(text)
+                return
+            await asyncio.sleep(1)
+
+    async def _announce_scheduled(self, text: str, max_wait_seconds: float = 60.0) -> None:
+        """Say a scheduled action's line once the user is not talking or being answered.
+
+        Returns after the line has been spoken, so a lock or shutdown can wait for it.
+        The chat shows the timer as a live card, so nothing is added to the chat here.
+        """
+        deadline = time.monotonic() + max_wait_seconds
+        while time.monotonic() < deadline:
+            request = getattr(self, "_current_request_task", None)
+            if not getattr(self, "_is_listening", False) and (request is None or request.done()):
+                break
+            await asyncio.sleep(0.5)
+        else:
+            logger.info("Scheduled-action line not spoken: the user was still talking: %s", text)
+            return
+        await self._speak_async(text, wait=True)
 
     async def _speak_async(self, text: str, wait: bool = False, source: str = "local"):
         """
@@ -811,7 +894,8 @@ class AidenAssistant:
             # The scheduler returns an internal action label such as
             # "launch_app".  The planned reply already says the useful part
             # in ordinary language, so never read that implementation detail.
-            if result.get("command") == "scheduled_command" and message.casefold().startswith("timer created:"):
+            if result.get("command") == "scheduled_command" and message.casefold().startswith(
+                    ("timer created:", "timer moved:")):
                 continue
             if result.get("command") == "fan_control" and message.casefold().rstrip(".!") in {
                 "signal sent", "toggle signal sent", "command sent", "done",
@@ -828,6 +912,17 @@ class AidenAssistant:
             response = "Done."
         if not response:
             response = "Done."
+        # An answer the user asked for (CPU, RAM, UPS, ...) is only in the result:
+        # the planned sentence cannot contain it, so it is added after it.
+        answers = [
+            str((result.get("response_data") or {}).get("message") or "").strip()
+            for result in execution_results
+            if isinstance(result.get("response_data"), dict)
+            and command_is_result_dependent({"type": result.get("command"), "params": result.get("params") or {}})
+        ]
+        for answer in answers:
+            if answer and answer not in response:
+                response = f"{response} {answer}"
         # The proposed response already combines all requested actions in the
         # user's language. Tool messages such as "Starting Spotify playback"
         # are per-command status strings, not extra spoken replies.
@@ -1177,6 +1272,11 @@ class AidenAssistant:
     async def cancel_active_listening(self) -> bool:
         """Stop an active STT listen or current request pipeline."""
         cancelled = self.request_immediate_stop()
+        # The Stop control means stop: also drop commands still waiting to run.
+        for plan_task in list(getattr(self, "_plan_tasks", ())):
+            if not plan_task.done():
+                plan_task.cancel()
+                cancelled = True
 
         if self._is_listening:
             logger.info("Cancelling active STT listen")
@@ -1475,13 +1575,17 @@ class AidenAssistant:
                         "Never invent actions or substitute a shell command to bypass a rejected action. "
                         "Validation errors in the previous plan: "
                         + " ".join(plan_action_errors(ai_response.get("commands", [])))
+                        + " The user's words mention these, but no command does them: "
+                        + (", ".join(missing_requested_actions(user_text, ai_response.get("commands", []))) or "none")
+                        + ". Add a command for each one actually asked for and keep every command already planned."
                     ),
                 })
                 repaired_response = await llm.chat(repair_messages)
                 if repaired_response:
                     original_commands = _validated_ai_commands(ai_response.get("commands"))
                     repaired_commands = _validated_ai_commands(repaired_response.get("commands"))
-                    if repaired_commands or not original_commands:
+                    # A correction may add commands, never lose one.
+                    if len(repaired_commands) >= len(original_commands):
                         ai_response = repaired_response
                     else:
                         # A retry must not erase a complete action the first
@@ -1529,8 +1633,9 @@ class AidenAssistant:
             if isinstance(raw_commands, list) and len(commands) < len(raw_commands):
                 logger.warning("Rejected %d incomplete AI command(s)", len(raw_commands) - len(commands))
                 if not commands:
+                    logger.info("Incomplete commands: %s", json.dumps(raw_commands, default=str)[:600])
                     if not str(response_text).strip().endswith("?"):
-                        response_text = "What details should I use for that action?"
+                        response_text = incomplete_command_question(raw_commands)
                     ai_response["expecting_followup"] = True
 
             commands, delayed_reply = _keep_delayed_close_as_one_action(user_text, commands)
@@ -1571,17 +1676,21 @@ class AidenAssistant:
 
             expecting_followup = ai_response.get("expecting_followup", False)
             spoke_first = False
+            notice = ""
             had_failure = False
 
             # A follow-up question can coexist with an executable command
             # (e.g. "open Chrome, and what else?"). Do not discard the command.
             if commands:
+                current_request.set(user_text)
                 try:
                     from src.utils.websocket_broadcast import broadcast_message
+                    from src.execution.scheduled_steps import step_label
                     for cmd in commands:
                         await broadcast_message("message", {
                             "role": "action",
                             "action": cmd,
+                            "label": step_label(cmd),
                             "timestamp": __import__('datetime').datetime.now().isoformat()
                         })
                 except Exception as e:
@@ -1595,15 +1704,26 @@ class AidenAssistant:
                     expecting_followup=bool(expecting_followup), needs_context=needs_context,
                 ):
                     spoke_first = True
-                    spoken = self._spoken_reply(
+                    # Do not claim an outcome that is still up to half a minute away.
+                    notice = await asyncio.to_thread(live_state.slow_start_notice, commands)
+                    spoken = notice or self._spoken_reply(
                         response_text, raw_response, tone, mood=mood_for_reply(intent, response_text))
                     speech_task = asyncio.create_task(self._speak_async(spoken, source=source))
                     await asyncio.sleep(0)
-                    await self._broadcast_assistant_message(response_text, source, client_message_id)
-                    execution_results = await self._execute_while_speaking(commands, speech_task)
+                    await self._broadcast_assistant_message(notice or response_text, source, client_message_id)
+                    execution_results = await self._run_plan(self._execute_while_speaking(commands, speech_task))
                 else:
-                    execution_results = await self.executor.execute_multiple(commands)
+                    execution_results = await self._run_plan(self.executor.execute_multiple(commands))
                 had_failure = any(not result.get("success", False) for result in execution_results)
+                # Saved with the reply, so the chat can show the timer card again after a reload.
+                scheduled = [
+                    {"id": data["timer_id"], "steps": data.get("steps") or []}
+                    for result in execution_results
+                    if result.get("command") == "scheduled_command"
+                    and isinstance(data := result.get("response_data"), dict) and data.get("timer_id")
+                ]
+                if scheduled:
+                    ai_response["timers"] = scheduled
                 for result in execution_results:
                     if not result.get("success", False):
                         logger.warning(
@@ -1620,7 +1740,7 @@ class AidenAssistant:
                     )
 
                 if spoke_first:
-                    if had_failure or plan_needs_result_after_ack(commands):
+                    if notice or had_failure or plan_needs_result_after_ack(commands):
                         # Queue the real outcome (failure reason, or e.g. what a boost actually did)
                         # behind the short acknowledgement already being spoken.
                         await speech_task

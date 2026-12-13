@@ -199,6 +199,10 @@ class ApiClient {
     return this.request('/timers')
   }
 
+  async getTimer(id) {
+    return this.request(`/timers/${encodeURIComponent(id)}`)
+  }
+
   async cancelTimer(id) {
     return this.request(`/timers/${id}`, {
       method: 'DELETE',

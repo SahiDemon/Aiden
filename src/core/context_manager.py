@@ -108,7 +108,8 @@ class ContextManager:
                 conversation_id=conversation_id,
                 role="assistant",
                 content=ai_response.get("response", ""),
-                metadata={"commands": ai_response.get("commands", [])}
+                metadata={"commands": ai_response.get("commands", []),
+                          **({"timers": ai_response["timers"]} if ai_response.get("timers") else {})}
             )
         except Exception as e:
             logger.debug(f"Background message save failed (non-critical): {e}")
@@ -664,6 +665,12 @@ class ContextManager:
             })
         except Exception as e:
             logger.warning(f"Could not add timer context: {e}")
+
+        try:
+            from src.core import live_state
+            messages.append({"role": "system", "content": await asyncio.to_thread(live_state.describe)})
+        except Exception as e:
+            logger.warning(f"Could not add live state: {e}")
 
         # Add relevant system context as a separate system message for visibility
         if system_context_str:

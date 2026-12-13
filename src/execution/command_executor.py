@@ -3,12 +3,20 @@ Command Executor
 Unified command execution system - routes commands to appropriate handlers
 """
 import asyncio
+import re
 import time
 from typing import Dict, Any, List, Optional
 
 from src.execution.app_launcher import get_app_launcher
 from src.execution.process_manager import get_process_manager
 from src.execution.system_controller import get_system_controller
+from src.execution import activity_log
+from src.execution.activity_log import current_request
+from src.execution.command_order import is_cutoff, order_commands, plan_interrupted
+from src.execution.scheduled_steps import (
+    POWER_ACTIONS, SEQUENCE_TYPE, join_words, resolve_steps, step_key, step_label,
+    steps_overlap, stored_steps, to_command_data,
+)
 from src.execution.timer_scheduler import get_timer_scheduler
 from src.database.neon_client import get_db_client
 from src.media.media_router import get_media_router
@@ -17,21 +25,11 @@ from src.utils.command_capabilities import command_action_error
 
 logger = get_logger(__name__)
 
-
-_SCHEDULABLE_COMMAND_TYPES = {
-    "launch_app", "kill_process", "system_command", "system_control",
-    "fan_control", "media_control", "wake_word_control", "ups_control",
-    "game_booster", "shell_command",
-}
-_LEGACY_MEDIA_ACTIONS = {
-    "play", "pause", "resume", "next", "previous", "set_volume",
-    "play_track", "play_playlist", "play_liked_songs", "transfer",
-    "get_current_track", "identify", "what_song",
-}
-_SCHEDULE_METADATA_KEYS = {
-    "action", "duration_seconds", "user_id", "conversation_id", "command",
-    "command_params", "params",
-}
+# "also play X in 10 minutes" keeps the timer that is already pending.
+_ADDITIVE_CUE = re.compile(r"\b(also|another|again|too|as well|additionally|second|extra|one more)\b", re.IGNORECASE)
+# "not 5 minutes, 30 seconds" / "actually make it ..." corrects the pending one.
+_CORRECTION_CUE = re.compile(
+    r"\b(not|instead|actually|rather|change|changed|make it|move it|i mean|no,|correction)\b", re.IGNORECASE)
 
 
 class CommandExecutor:
@@ -243,9 +241,35 @@ class CommandExecutor:
 
         if sequential:
             results = []
-            for command in commands:
-                result = await self.execute(command, conversation_id)
-                results.append(result)
+            # Record the whole plan first, so "what is still pending" is answerable.
+            entries = [activity_log.add(command) for command in commands]
+            try:
+                for command, entry in zip(commands, entries):
+                    interrupted = plan_interrupted.get()
+                    if interrupted is not None and interrupted.is_set() and is_cutoff(command):
+                        # The user spoke again before the shutdown/restart happened: do not do it.
+                        logger.warning("Skipped %s because the request was interrupted", command.get("type"))
+                        activity_log.mark(entry, "skipped", "cancelled because you interrupted")
+                        results.append({"command": command.get("type"), "success": False,
+                                        "error": "cancelled because you interrupted"})
+                        continue
+                    activity_log.mark(entry, "running")
+                    try:
+                        result = await self.execute(command, conversation_id)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:  # one broken command must not drop the rest
+                        logger.error("Command crashed: %s", exc, exc_info=True)
+                        result = {"command": command.get("type"), "success": False, "error": str(exc)}
+                    if result.get("success"):
+                        activity_log.mark(entry, "done")
+                    else:
+                        activity_log.mark(entry, "failed", result.get("error") or result.get("response_data"))
+                    results.append(result)
+            finally:
+                for entry in entries:
+                    if entry["status"] in ("waiting", "running"):
+                        activity_log.mark(entry, "stopped", "the user pressed stop")
             return results
         else:
             tasks = [
@@ -256,36 +280,12 @@ class CommandExecutor:
             return results
 
     def _normalize_execution_order(self, commands: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Order dependent actions, with system power actions last."""
-        if len(commands) < 2:
-            return commands
+        """Spoken order, adjusted only where running it literally would break a command."""
+        ordered = order_commands(commands)
+        if ordered != commands:
+            logger.info("Reordered commands so none of them blocks or cancels another.")
+        return ordered
 
-        def priority(command: Dict[str, Any]) -> int:
-            if not isinstance(command, dict) or not isinstance(command.get("params", {}), dict):
-                return 2
-            command_type = command.get("type")
-            params = command.get("params") or {}
-            action = str(params.get("action") or "").lower()
-
-            if command_type == "system_control" and action == "audio.set_output":
-                return 0
-
-            if command_type == "media_control":
-                media_action = str(params.get("action") or "").lower()
-                if media_action in {"play", "resume", "play_track", "play_playlist", "play_liked_songs"}:
-                    return 1
-
-            if command_type == "system_command" and action in {"shutdown", "restart", "sleep", "hibernate", "lock"}:
-                return 3
-
-            return 2
-
-        ordered = sorted(enumerate(commands), key=lambda item: (priority(item[1]), item[0]))
-        normalized = [command for _, command in ordered]
-        if normalized != commands:
-            logger.info("Reordered dependent commands before playback or system power actions.")
-        return normalized
-    
     async def _handle_launch_app(self, params: Dict[str, Any]) -> bool:
         """Handle app launch command"""
         # Accept multiple parameter names for compatibility
@@ -343,7 +343,14 @@ class CommandExecutor:
             return True  # Return True to avoid error message (process already not running = success)
         
         logger.info(f"Process {process_name} is running - proceeding to kill")
-        return await self.process_manager.kill_process(base_name, pid=pid)
+        killed = await self.process_manager.kill_process(base_name, pid=pid)
+        if killed and base_name.lower().removesuffix(".exe") == "spotify":
+            # Playback paused for listening must not be "resumed" on the closed app
+            # (that is the PUT /me/player/play "Device not found" error).
+            note = getattr(self.media_router, "note_spotify_closed", None)
+            if note:
+                note()
+        return killed
     
     async def _handle_system_command(self, params: Dict[str, Any]) -> bool:
         """Handle system command (lock, shutdown, restart, sleep, empty_recycle_bin)"""
@@ -438,6 +445,8 @@ class CommandExecutor:
                     return await self.system_controller.get_battery_status()
                 case "system.cpu_usage":
                     return await self.system_controller.get_cpu_usage()
+                case "system.memory_usage":
+                    return await self.system_controller.get_memory_usage()
                 case "system.gpu_status":
                     return await self.system_controller.get_gpu_status()
                 case _:
@@ -775,61 +784,42 @@ class CommandExecutor:
         """Schedule a normal supported command without blocking future requests."""
         if not self.timer_scheduler:
             await self.initialize_timer_scheduler()
-        
-        action = str(params.get("action", "")).lower()
-        command_data = params.get("command")
-        duration_seconds = params.get("duration_seconds", 0)
+
+        try:
+            duration_seconds = float(params.get("duration_seconds") or 0)
+        except (TypeError, ValueError):
+            return False, "The delay must be a number of seconds"
         user_id = params.get("user_id", "default")
         conversation_id = params.get("conversation_id")
 
-        # Older prompt revisions emitted abbreviated timer objects such as
-        # {action: "play", target: "spotify"} or
-        # {action: "kill_process", name: "notepad.exe"}.  Convert those
-        # into the canonical nested command before validating, so valid user
-        # requests do not fail merely because a model used an older schema.
-        if command_data is None and action:
-            command_data = self._normalize_legacy_scheduled_command(action, params)
+        # One resolver for every accepted shape (several steps, one nested step, and the
+        # older compact forms), shared with the remote-confirmation gate.
+        steps, error = resolve_steps(params)
+        if error:
+            logger.error("Rejected scheduled command: %s", error)
+            return False, error
 
-        if command_data is not None:
-            if (
-                not isinstance(command_data, dict)
-                or not command_data.get("type")
-                or not isinstance(command_data.get("params", {}), dict)
-            ):
-                return False, "Scheduled command must include a command with a type"
-            validation_error = command_action_error(command_data)
-            if validation_error:
-                return False, validation_error
-            command_type = str(command_data["type"]).lower()
-            if command_type in {"scheduled_command", "cancel_timer", "update_timer", "self_termination", "restart_application"}:
-                return False, f"Cannot schedule command type: {command_type}"
-            if command_type not in _SCHEDULABLE_COMMAND_TYPES:
-                return False, f"Unsupported scheduled command type: {command_type}"
-            command_data = {"type": command_type, "params": command_data.get("params", {})}
-            action = command_type
-        elif not action:
-            logger.error("No action provided for scheduled command")
-            return False, "No action specified"
-        
         if duration_seconds <= 0:
-            logger.warning(
-                f"scheduled_command received duration_seconds={duration_seconds} for action='{action}'. "
-                "Treating as immediate system_command."
-            )
-            # Treat a zero-delay request as the equivalent immediate command.
-            if command_data is not None:
-                result = await self.execute(command_data, conversation_id)
-                return result["success"], result.get("response_data")
-            return await self._handle_system_command({"action": action}), None
+            logger.warning("scheduled_command had no delay; running its steps now.")
+            results = await self.execute_multiple(steps, conversation_id)
+            failed = [r for r in results if not r.get("success")]
+            data = results[-1].get("response_data") if len(results) == 1 else None
+            return not failed, data
 
-        
-        # Legacy power timers remain valid in their existing compact format.
-        valid_actions = ["shutdown", "restart", "sleep", "hibernate", "lock"]
-        if command_data is None and action not in valid_actions:
-            logger.error(f"Invalid action: {action}. Valid actions: {valid_actions}")
-            return False, f"Invalid action. Valid actions: {', '.join(valid_actions)}"
-        
+        legacy_power = params.get("command") is None and params.get("commands") is None \
+            and str(params.get("action") or "").lower() in POWER_ACTIONS
+        command_data = None if legacy_power else to_command_data(steps)
+        action = str(params["action"]).lower() if legacy_power else (
+            steps[0]["type"] if len(steps) == 1 else SEQUENCE_TYPE)
+        duration_seconds = int(duration_seconds) if float(duration_seconds).is_integer() else duration_seconds
+
         try:
+            # "not 5 minutes, 30 seconds": a correction moves the timer it corrects
+            # instead of leaving both to fire.
+            replaced = await self._replace_corrected_timer(steps, duration_seconds, user_id)
+            if replaced is not None:
+                return True, replaced
+
             timer = await self.timer_scheduler.create_timer(
                 action=action,
                 duration_seconds=duration_seconds,
@@ -837,40 +827,62 @@ class CommandExecutor:
                 conversation_id=conversation_id,
                 command_data=command_data,
             )
-            
+
             if timer:
                 logger.info(f"Created timer: {action} in {duration_seconds}s (ID: {timer.id})")
-                return True, f"Timer created: {action} in {duration_seconds} seconds"
-            else:
-                return False, "Failed to create timer"
-                
+                return True, self._timer_result("Timer created", timer, steps, duration_seconds)
+            return False, "Failed to create timer"
+
         except Exception as e:
             logger.error(f"Error creating timer: {e}")
             return False, f"Error creating timer: {str(e)}"
 
     @staticmethod
-    def _normalize_legacy_scheduled_command(action: str, params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Translate supported pre-nested timer shapes into normal commands."""
-        legacy_params = params.get("command_params")
-        if legacy_params is None:
-            legacy_params = params.get("params")
-        direct_params = {
-            key: value for key, value in params.items()
-            if key not in _SCHEDULE_METADATA_KEYS
+    def _timer_result(message: str, timer: Any, steps: List[Dict[str, Any]], duration_seconds: float) -> Dict[str, Any]:
+        labels = [step_label(step) for step in steps]
+        return {
+            "type": "timer",
+            "message": f"{message}: {join_words(labels)} in {duration_seconds:g} seconds",
+            "timer_id": str(timer.id),
+            "steps": labels,
         }
 
-        if action in _SCHEDULABLE_COMMAND_TYPES:
-            command_params = legacy_params if isinstance(legacy_params, dict) else direct_params
-            return {"type": action, "params": command_params}
+    async def _replace_corrected_timer(
+        self, steps: List[Dict[str, Any]], duration_seconds: float, user_id: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Move or replace the pending timer a new schedule corrects. None = create a new one.
 
-        # Some models abbreviated media_control to its media action. Keep the
-        # requested provider and query intact rather than treating it as a
-        # legacy power timer.
-        if action in _LEGACY_MEDIA_ACTIONS:
-            command_params = dict(legacy_params) if isinstance(legacy_params, dict) else direct_params
-            command_params.setdefault("action", action)
-            return {"type": "media_control", "params": command_params}
-
+        Same steps again means the user changed the time (unless they said "also" /
+        "another"). Different but overlapping steps replace the old timer only when the
+        request reads as a correction ("not ...", "instead", "actually", "change it").
+        """
+        request = current_request.get() or ""
+        if not request or _ADDITIVE_CUE.search(request):
+            return None
+        list_timers = getattr(self.timer_scheduler, "get_active_timer_objects", None)
+        if list_timers is None:
+            return None
+        try:
+            pending = await list_timers(user_id)
+        except Exception as exc:
+            logger.warning("Could not read pending timers for a correction check: %s", exc)
+            return None
+        new_keys = sorted(step_key(step) for step in steps)
+        same = [t for t in pending if sorted(step_key(s) for s in stored_steps(t.action, t.command_data)) == new_keys]
+        if same:
+            timer = max(same, key=lambda t: t.created_at or t.scheduled_time)
+            if await self.timer_scheduler.update_timer(str(timer.id), duration_seconds=duration_seconds, user_id=user_id):
+                logger.info("Moved timer %s instead of adding a duplicate", timer.id)
+                return self._timer_result("Timer moved", timer, steps, duration_seconds)
+            return None
+        if not _CORRECTION_CUE.search(request):
+            return None
+        related = [t for t in pending if steps_overlap(stored_steps(t.action, t.command_data), steps)]
+        if len(related) != 1:
+            return None
+        old = related[0]
+        if await self.timer_scheduler.cancel_timer(str(old.id)):
+            logger.info("Replaced corrected timer %s", old.id)
         return None
     
     async def _handle_update_timer(self, params: Dict[str, Any]) -> bool:
@@ -923,6 +935,7 @@ class CommandExecutor:
             return action in {
                 "system.battery_status",
                 "system.cpu_usage",
+                "system.memory_usage",
                 "system.gpu_status",
             }
         

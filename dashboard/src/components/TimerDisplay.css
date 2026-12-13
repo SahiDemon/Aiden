@@ -1,0 +1,58 @@
+/* Scheduled-actions dock. Position comes from index.css (.timer-dock). */
+.timer-dock {
+  border: 1px solid var(--theme-line);
+  border-radius: 16px;
+  background: var(--panel-bg);
+  box-shadow: 0 14px 40px #0006;
+  overflow: hidden;
+}
+.timer-summary {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 14px 16px 16px;
+  border: 0;
+  background: radial-gradient(120% 100% at 100% 0%, rgba(var(--accent-rgb), .10), transparent 60%);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.timer-summary:hover .timer-summary-chevron { color: var(--ink); }
+.timer-summary-glyph {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent);
+}
+.timer-summary-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.timer-summary-kicker { font-size: 9px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--quiet); }
+.timer-summary-label { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timer-summary-due { font-size: 11px; color: var(--quiet); }
+.timer-summary-clock {
+  font-family: 'Sora', sans-serif; font-size: 22px; font-weight: 600; letter-spacing: -.8px;
+  font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.timer-summary-clock.is-soon { color: var(--amber); }
+.timer-summary-chevron { color: var(--quiet); transition: transform .2s ease, color .15s ease; }
+.timer-dock.is-open .timer-summary-chevron { transform: rotate(180deg); }
+.timer-summary-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--control-bg); }
+.timer-summary-progress i { display: block; height: 100%; background: var(--amber); transition: width 1s linear; }
+
+.timer-list {
+  list-style: none; margin: 0; padding: 10px;
+  display: grid; gap: 8px;
+  max-height: 60vh; overflow-y: auto;
+  border-top: 1px solid var(--theme-line);
+}
+
+@media (max-width: 760px) {
+  .timer-dock { box-shadow: none; }
+  .timer-summary { padding: 10px 12px 12px; }
+  .timer-summary-clock { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timer-summary-chevron, .timer-summary-progress i { transition: none; }
+}

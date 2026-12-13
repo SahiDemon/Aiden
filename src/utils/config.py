@@ -511,6 +511,25 @@ def clear_settings_overrides() -> None:
     set_settings_overrides({})
 
 
+# Secrets and tokens are kept current in .env (Spotify rewrites its token there,
+# and saving in the dashboard syncs to .env), so a saved copy never replaces them.
+ENV_WINS_FIELDS = (
+    ("gemini", "api_key"), ("gemini", "api_key_1"), ("gemini", "api_key_2"), ("gemini", "api_key_3"),
+    ("groq", "api_key"), ("spotify", "client_id"), ("spotify", "client_secret"), ("spotify", "refresh_token"),
+    ("speech", "google_tts_credentials_path"), ("speech", "porcupine_access_key"),
+    ("app", "cloudflare_tunnel_token"),
+)
+
+
+def _env_wins(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    kept = deepcopy(override or {})
+    for section, field in ENV_WINS_FIELDS:
+        values = kept.get(section)
+        if isinstance(values, dict) and base.get(section, {}).get(field):
+            values.pop(field, None)
+    return kept
+
+
 def _without_blanking(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
     """Drop saved empty strings that would erase a value configured in .env.
 
@@ -554,7 +573,7 @@ def _build_settings() -> Settings:
     if not settings_overrides:
         return base
     base_dump = base.model_dump()
-    merged = _deep_merge(base_dump, _without_blanking(base_dump, settings_overrides))
+    merged = _deep_merge(base_dump, _env_wins(base_dump, _without_blanking(base_dump, settings_overrides)))
     return Settings.model_validate(merged)
 
 

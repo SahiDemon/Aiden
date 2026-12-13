@@ -7,6 +7,7 @@ from difflib import SequenceMatcher
 import re
 from typing import Optional, List, Dict, Any, Tuple
 
+from src.execution.command_order import SHORT_POWER_DELAY_SECONDS
 from src.utils.command_capabilities import command_action_error, normalize_media_action, plan_action_errors
 from src.speech.expression import infer_mood
 from src.utils.logger import get_logger
@@ -143,6 +144,26 @@ def remove_unrequested_system_commands(user_text: str, commands: List[Dict[str, 
 
         if command_type == "system_command":
             action = str(params.get("action") or "").lower()
+        elif command_type == "scheduled_command" and isinstance(params.get("commands"), list):
+            # Several steps: drop only the power steps the user never said, keep the rest.
+            kept = []
+            for step in params["commands"]:
+                step_params = step.get("params") if isinstance(step, dict) and isinstance(step.get("params"), dict) else {}
+                step_type = str(step.get("type") or "").lower() if isinstance(step, dict) else ""
+                step_action = str(step_params.get("action") or "").lower() if step_type == "system_command" else ""
+                if step_type == "self_termination":
+                    step_action = "exit Aiden"
+                elif step_type == "restart_application":
+                    step_action = "restart Aiden"
+                if step_action in _SYSTEM_ACTION_TERMS and not is_explicit_system_action_requested(user_text, step_action):
+                    logger.error("Blocked unrequested scheduled system action '%s' for: %s", step_action, user_text)
+                    blocked_actions.append(step_action)
+                    continue
+                kept.append(step)
+            if not kept:
+                continue
+            if len(kept) != len(params["commands"]):
+                command = {**command, "params": {**params, "commands": kept}}
         elif command_type == "scheduled_command":
             action = str(params.get("action") or "").lower()
             nested_command = params.get("command")
@@ -257,12 +278,47 @@ def _is_capability_refusal(response_text: str) -> bool:
     ))
 
 
+# Words that ask for something, and what in a plan would carry it out.
+_REQUEST_CUES = (
+    ("open/launch", r"\b(open|launch)\b",
+     lambda c, a: c in {"launch_app", "shell_command"} or "open" in a or a.startswith("play")),
+    ("play", r"\bplay\b", lambda c, a: a.startswith("play") or a == "resume"),
+    ("volume", r"\bvolume\b", lambda c, a: "volume" in a or "mute" in a),
+    ("shutdown/restart/sleep/lock", r"\b(shut ?down|restart|reboot|hibernate|sleep|lock)\b",
+     lambda c, a: a in {"shutdown", "restart", "sleep", "hibernate", "lock"} or c == "cancel_timer"
+     or c == "update_timer" or c == "ups_control"),
+    ("fan", r"\bfan\b", lambda c, a: c == "fan_control"),
+)
+
+
+def missing_requested_actions(user_text: str, commands: List[Dict[str, Any]]) -> List[str]:
+    """Things the user asked for that no command in the plan would do.
+
+    Only checked for plans that already act, so a plain question is left alone.
+    """
+    if not commands:
+        return []
+    planned = []
+    for command in commands:
+        if not isinstance(command, dict):
+            continue
+        params = command.get("params") if isinstance(command.get("params"), dict) else {}
+        planned.append((str(command.get("type") or ""), str(params.get("action") or "").lower()))
+        for inner in _scheduled_steps_of(params):
+            inner_params = inner.get("params") if isinstance(inner.get("params"), dict) else {}
+            planned.append((str(inner.get("type") or ""), str(inner_params.get("action") or "").lower()))
+    text = str(user_text or "").lower()
+    return [name for name, cue, carried_out in _REQUEST_CUES
+            if re.search(cue, text) and not any(carried_out(c, a) for c, a in planned)]
+
+
 def _needs_action_repair(user_text: str, ai_response: Dict[str, Any]) -> bool:
     """Retry contradictory AI plans without silently discarding their commands."""
     commands = ai_response.get("commands") or []
     response = str(ai_response.get("response") or "")
     return bool(
         plan_action_errors(commands)
+        or missing_requested_actions(user_text, commands)
         or (commands and (ai_response.get("expecting_followup") or _is_capability_refusal(response)))
         or (
             not commands
@@ -292,6 +348,55 @@ def _has_jellyfin_play_command(commands: List[Dict[str, Any]]) -> bool:
         and bool((command.get("params") or {}).get("query"))
         for command in commands
     )
+
+
+_UNSCHEDULABLE = {"scheduled_command", "cancel_timer", "update_timer", "self_termination", "restart_application"}
+
+
+def _scheduled_steps_of(params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The nested steps of a scheduled_command as written by the planner (one or several)."""
+    steps = params.get("commands")
+    if isinstance(steps, list):
+        return [step for step in steps if isinstance(step, dict)]
+    nested = params.get("command")
+    return [nested] if isinstance(nested, dict) else []
+
+
+def incomplete_command_question(raw_commands: Any) -> str:
+    """A specific question for a plan whose commands were all rejected as incomplete."""
+    asks: List[str] = []
+    for command in raw_commands if isinstance(raw_commands, list) else []:
+        if not isinstance(command, dict) or _validated_ai_commands([command]):
+            continue
+        params = command.get("params") if isinstance(command.get("params"), dict) else {}
+        kind = command.get("type")
+        inner = _scheduled_steps_of(params) if kind == "scheduled_command" else [command]
+        if kind == "scheduled_command":
+            try:
+                delay = float(params.get("duration_seconds"))
+            except (TypeError, ValueError):
+                delay = 0
+            if not 0 < delay <= 31_536_000:
+                asks.append("When should I do that? For example, in 30 seconds or in 10 minutes.")
+                continue
+        for step in inner:
+            step_params = step.get("params") if isinstance(step.get("params"), dict) else {}
+            step_kind, action = step.get("type"), str(step_params.get("action") or "")
+            if step_kind == "media_control" and action in {"play_track", "play_playlist", "play_title",
+                                                             "play_movie", "play_series"}:
+                asks.append("What should I play?")
+            elif step_kind == "media_control" and action == "set_volume":
+                asks.append("What volume should I set?")
+            elif step_kind == "media_control" and action == "transfer":
+                asks.append("Which device should I move playback to?")
+            elif step_kind in {"launch_app", "kill_process"}:
+                asks.append(f"Which app should I {'open' if step_kind == 'launch_app' else 'close'}?")
+            elif step_kind == "update_timer":
+                asks.append("Which scheduled action should I change, and to when?")
+    unique = list(dict.fromkeys(asks))
+    if not unique:
+        return "I wasn't sure exactly what to do. Could you say it again with the details?"
+    return " ".join(unique[:2])
 
 
 def _validated_ai_commands(raw_commands: Any) -> List[Dict[str, Any]]:
@@ -360,10 +465,21 @@ def _validated_ai_commands(raw_commands: Any) -> List[Dict[str, Any]]:
             if not 0 < duration_seconds <= 31_536_000:
                 continue
             nested = params.get("command")
-            if nested is not None:
+            steps = params.get("commands")
+            if steps is not None:
+                if nested is not None or not isinstance(steps, list) or not steps:
+                    continue
+                if any(
+                    not isinstance(step, dict)
+                    or step.get("type") in _UNSCHEDULABLE
+                    or not _validated_ai_commands([step])
+                    for step in steps
+                ):
+                    continue
+            elif nested is not None:
                 if (
                     not isinstance(nested, dict)
-                    or nested.get("type") in {"scheduled_command", "cancel_timer", "update_timer", "self_termination", "restart_application"}
+                    or nested.get("type") in _UNSCHEDULABLE
                     or not _validated_ai_commands([nested])
                 ):
                     continue
@@ -532,7 +648,7 @@ def build_fan_spoken_response(payload: Any) -> Optional[str]:
 # fan") while the commands run, and only speaks again if a command FAILS.
 # RESULT_DEPENDENT: the spoken answer is built from what the command returns,
 #   so the reply must wait for the result:
-#     system_control  system.battery_status / cpu_usage / gpu_status
+#     system_control  system.battery_status / cpu_usage / memory_usage / gpu_status
 #     media_control   get_current_track / identify / what_song
 #     ups_control     get_status / status
 #     media_control   target jellyfin + any play* action (it picks the episode)
@@ -542,7 +658,8 @@ def build_fan_spoken_response(payload: Any) -> Optional[str]:
 #   exiting/restarting, scheduled commands). The reply is spoken first and
 #   playback is awaited before these commands run.
 RESULT_DEPENDENT_ACTIONS: Dict[str, frozenset] = {
-    "system_control": frozenset({"system.battery_status", "system.cpu_usage", "system.gpu_status"}),
+    "system_control": frozenset({"system.battery_status", "system.cpu_usage", "system.memory_usage",
+                                 "system.gpu_status"}),
     "media_control": frozenset({"get_current_track", "identify", "what_song"}),
     "ups_control": frozenset({"get_status", "status"}),
     "game_booster": frozenset({"status"}),
@@ -556,7 +673,7 @@ ACK_THEN_RESULT_ACTIONS: Dict[str, frozenset] = {
     }),
 }
 SPEAK_THEN_ACT_SYSTEM_ACTIONS = frozenset({"shutdown", "restart", "sleep", "hibernate", "lock"})
-SPEAK_THEN_ACT_TYPES = frozenset({"self_termination", "restart_application", "scheduled_command"})
+SPEAK_THEN_ACT_TYPES = frozenset({"self_termination", "restart_application"})
 
 
 def command_is_result_dependent(command: Any) -> bool:
@@ -593,6 +710,14 @@ def command_must_finish_speech_first(command: Any) -> bool:
     kind = command.get("type")
     if kind in SPEAK_THEN_ACT_TYPES:
         return True
+    if kind == "scheduled_command":
+        # A long timer cannot cut the reply off; a short or unclear one might.
+        params = command.get("params")
+        try:
+            delay = float(params.get("duration_seconds") or 0) if isinstance(params, dict) else 0
+        except (TypeError, ValueError):
+            delay = 0
+        return delay < SHORT_POWER_DELAY_SECONDS
     params = command.get("params") or {}
     action = str(params.get("action") or "").lower() if isinstance(params, dict) else ""
     return kind == "system_command" and action in SPEAK_THEN_ACT_SYSTEM_ACTIONS

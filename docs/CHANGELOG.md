@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.2.4
+
+- Answers asked for together with actions (CPU, RAM, GPU, UPS) are spoken again; RAM usage is a command; GPU status reads decimal values.
+- A sentence with a question and an "open" request is no longer planned as the question alone.
+- The API reports the real version.
+
+- Speaking again while commands are running no longer drops the rest of them. A shutdown or restart that has not happened yet is still cancelled, and the Stop hotkey cancels everything.
+- Several commands run in the order spoken. Anything that ends the session (shutdown, restart, sleep, lock, closing Aiden, a power timer under two minutes) runs last; output switching and volume are placed around playback so they take effect.
+- One failing command no longer stops the ones after it.
+- Aiden now sees which apps are open and what happened to recent commands, including interrupted ones, before it plans; it answers "why didn't it play?" from that and does not repeat work still in progress.
+- When Spotify has to be opened first, Aiden says so instead of claiming it is already playing, and reports the result. Anything that fails after you interrupt is spoken without being asked.
+- A plan that leaves out something you asked for (play, volume, shutdown, fan) is corrected before anything runs, and a correction can never remove a command.
+- Spotify liked songs: sign-in now asks for library access, and signs in again once if it is missing.
+- A key or token in `.env` is no longer replaced by an older copy saved with the dashboard settings.
+
+**Scheduled actions**
+- A scheduled request with several steps ("in 5 minutes play Spotify on my speakers at 100%, turn the fan off and lock") now keeps every step and runs them in order, with the same rules as spoken commands: output switch before play, volume after it, and anything that ends the session last. Before, only the play step was kept. Older single-step timers still load and run.
+- One step failing does not stop the others. When a schedule fires, Aiden says what it is doing ("Playing Spotify at 100% now, as scheduled") and then whether it worked, naming any step that failed. It waits while you are speaking, and a shutdown, restart, sleep or lock is announced and spoken before it runs.
+- Changing a schedule ("not 5 minutes, 30 seconds") moves or replaces the existing one instead of adding a second. "Also in 10 minutes…" still adds a new one.
+- A timer that came due while Aiden was off is marked as missed and not run late.
+- "Play … at 100%" now sets the volume, and "on my speakers" switches the audio output instead of picking a Spotify device.
+- Spotify is no longer resumed after you closed it, which caused a "Device not found" error.
+- A request with missing details gets a specific question ("When should I do that?", "What should I play?") instead of a generic one.
+- Remote confirmation now checks every step inside a scheduled action, including older command shapes, and holds a schedule it cannot read. Clearing the Recycle Bin is held too.
+- Dashboard: the scheduled-actions panel and a new card in the conversation show each step in plain words, a live countdown, the due time, the status (waiting, running, done, failed, cancelled, missed) with per-step results, and a Cancel button. Cards saved in chat history show the outcome after a reload. Ordinary actions show as short readable labels instead of raw command text.
+
 ## 2.2.3 — 2026-12-12
 
 **Fixes**

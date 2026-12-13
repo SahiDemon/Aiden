@@ -4,6 +4,8 @@ Control Windows system operations, hardware toggles, and telemetry.
 """
 from __future__ import annotations
 
+import psutil
+
 import ctypes
 import json
 import subprocess
@@ -609,6 +611,18 @@ class SystemController:
         message = f"CPU usage is {value:.1f}%."
         return True, {"type": "cpu_status", "usage": value, "message": message}
 
+    async def get_memory_usage(self) -> tuple[bool, Optional[dict]]:
+        """Get physical RAM in use."""
+        try:
+            memory = psutil.virtual_memory()
+        except Exception as exc:
+            logger.error(f"Failed to read memory usage: {exc}")
+            return False, {"type": "memory_status", "message": "Unable to read memory usage."}
+        used_gb = (memory.total - memory.available) / 1024 ** 3
+        total_gb = memory.total / 1024 ** 3
+        message = f"RAM usage is {memory.percent:.0f}%, {used_gb:.1f} of {total_gb:.1f} GB."
+        return True, {"type": "memory_status", "usage": memory.percent, "message": message}
+
     async def get_gpu_status(self) -> tuple[bool, Optional[dict]]:
         """Get GPU utilization using nvidia-smi."""
         executable = str(self.nvidia_smi_path) if self.nvidia_smi_path else "nvidia-smi"
@@ -624,10 +638,7 @@ class SystemController:
 
         try:
             parts = [part.strip() for part in stdout.split(",")]
-            util = int(parts[0].split()[0])
-            temp = int(parts[1].split()[0])
-            mem_used = int(parts[2].split()[0])
-            mem_total = int(parts[3].split()[0])
+            util, temp, mem_used, mem_total = (round(float(parts[i].split()[0])) for i in range(4))
         except (IndexError, ValueError) as e:
             logger.error(f"GPU output parse error: {e} -> {stdout}")
             return False, {"type": "gpu_status", "message": "Invalid GPU stats output."}
