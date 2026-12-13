@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react'
 import { Zap, RotateCcw, ArrowUpRight } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import api from '../../lib/api'
+// The card is on screen before the Booster page ever loads, so it brings its own styles.
+import './booster.css'
 
 export default function BoosterCard({ connected, boosterUpdate, onOpenBooster }) {
   const [status, setStatus] = useState(null)

@@ -280,6 +280,8 @@ def _is_capability_refusal(response_text: str) -> bool:
 
 # Words that ask for something, and what in a plan would carry it out.
 _REQUEST_CUES = (
+    ("open/launch", r"\b(open|launch)\b",
+     lambda c, a: c in {"launch_app", "shell_command"} or "open" in a or a.startswith("play")),
     ("play", r"\bplay\b", lambda c, a: a.startswith("play") or a == "resume"),
     ("volume", r"\bvolume\b", lambda c, a: "volume" in a or "mute" in a),
     ("shutdown/restart/sleep/lock", r"\b(shut ?down|restart|reboot|hibernate|sleep|lock)\b",
@@ -646,7 +648,7 @@ def build_fan_spoken_response(payload: Any) -> Optional[str]:
 # fan") while the commands run, and only speaks again if a command FAILS.
 # RESULT_DEPENDENT: the spoken answer is built from what the command returns,
 #   so the reply must wait for the result:
-#     system_control  system.battery_status / cpu_usage / gpu_status
+#     system_control  system.battery_status / cpu_usage / memory_usage / gpu_status
 #     media_control   get_current_track / identify / what_song
 #     ups_control     get_status / status
 #     media_control   target jellyfin + any play* action (it picks the episode)
@@ -656,7 +658,8 @@ def build_fan_spoken_response(payload: Any) -> Optional[str]:
 #   exiting/restarting, scheduled commands). The reply is spoken first and
 #   playback is awaited before these commands run.
 RESULT_DEPENDENT_ACTIONS: Dict[str, frozenset] = {
-    "system_control": frozenset({"system.battery_status", "system.cpu_usage", "system.gpu_status"}),
+    "system_control": frozenset({"system.battery_status", "system.cpu_usage", "system.memory_usage",
+                                 "system.gpu_status"}),
     "media_control": frozenset({"get_current_track", "identify", "what_song"}),
     "ups_control": frozenset({"get_status", "status"}),
     "game_booster": frozenset({"status"}),

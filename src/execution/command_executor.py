@@ -445,6 +445,8 @@ class CommandExecutor:
                     return await self.system_controller.get_battery_status()
                 case "system.cpu_usage":
                     return await self.system_controller.get_cpu_usage()
+                case "system.memory_usage":
+                    return await self.system_controller.get_memory_usage()
                 case "system.gpu_status":
                     return await self.system_controller.get_gpu_status()
                 case _:
@@ -933,6 +935,7 @@ class CommandExecutor:
             return action in {
                 "system.battery_status",
                 "system.cpu_usage",
+                "system.memory_usage",
                 "system.gpu_status",
             }
         

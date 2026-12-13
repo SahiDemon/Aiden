@@ -56,7 +56,7 @@ SYSTEM_CONTROL_ACTIONS = [
     "system.airplane_mode_on", "system.airplane_mode_off", "power.enable_saving_mode", "power.enable_balanced_mode",
     "display.set_brightness", "display.turn_off_screen", "audio.mute", "audio.unmute", "audio.toggle_mute",
     "audio.set_volume", "audio.volume_up", "audio.volume_down", "audio.set_output",
-    "system.battery_status", "system.cpu_usage", "system.gpu_status",
+    "system.battery_status", "system.cpu_usage", "system.memory_usage", "system.gpu_status",
 ]
 MEDIA_ACTIONS = [
     "play", "pause", "stop", "resume", "play_title", "play_movie", "play_series", "next", "previous", "play_pause",

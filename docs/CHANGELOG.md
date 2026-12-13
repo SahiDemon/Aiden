@@ -2,6 +2,10 @@
 
 ## 2.2.4
 
+- Answers asked for together with actions (CPU, RAM, GPU, UPS) are spoken again; RAM usage is a command; GPU status reads decimal values.
+- A sentence with a question and an "open" request is no longer planned as the question alone.
+- The API reports the real version.
+
 - Speaking again while commands are running no longer drops the rest of them. A shutdown or restart that has not happened yet is still cancelled, and the Stop hotkey cancels everything.
 - Several commands run in the order spoken. Anything that ends the session (shutdown, restart, sleep, lock, closing Aiden, a power timer under two minutes) runs last; output switching and volume are placed around playback so they take effect.
 - One failing command no longer stops the ones after it.

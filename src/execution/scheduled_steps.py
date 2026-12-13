@@ -163,6 +163,7 @@ _SYSTEM_CONTROL_WORDS = {
     "audio.mute": "Mute the PC", "audio.unmute": "Unmute the PC", "audio.toggle_mute": "Toggle PC mute",
     "audio.volume_up": "Turn the PC volume up", "audio.volume_down": "Turn the PC volume down",
     "system.battery_status": "Check the battery", "system.cpu_usage": "Check the CPU",
+    "system.memory_usage": "Check the RAM",
     "system.gpu_status": "Check the GPU",
 }
 _FAN_CONTROLS = {"speed": "speed", "mode": "mode", "osc": "oscillation", "timer": "timer"}

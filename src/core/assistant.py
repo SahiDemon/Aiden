@@ -912,6 +912,17 @@ class AidenAssistant:
             response = "Done."
         if not response:
             response = "Done."
+        # An answer the user asked for (CPU, RAM, UPS, ...) is only in the result:
+        # the planned sentence cannot contain it, so it is added after it.
+        answers = [
+            str((result.get("response_data") or {}).get("message") or "").strip()
+            for result in execution_results
+            if isinstance(result.get("response_data"), dict)
+            and command_is_result_dependent({"type": result.get("command"), "params": result.get("params") or {}})
+        ]
+        for answer in answers:
+            if answer and answer not in response:
+                response = f"{response} {answer}"
         # The proposed response already combines all requested actions in the
         # user's language. Tool messages such as "Starting Spotify playback"
         # are per-command status strings, not extra spoken replies.

@@ -27,7 +27,7 @@ ACTION_SETS = {
         "display.set_brightness", "display.turn_off_screen",
         "audio.mute", "audio.unmute", "audio.toggle_mute", "audio.volume_up",
         "audio.volume_down", "audio.set_volume", "audio.set_output",
-        "system.battery_status", "system.cpu_usage", "system.gpu_status",
+        "system.battery_status", "system.cpu_usage", "system.memory_usage", "system.gpu_status",
     },
     "wake_word_control": {"enable", "disable", "toggle"},
     "ups_control": {
