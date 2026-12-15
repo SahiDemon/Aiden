@@ -23,23 +23,14 @@ def _running() -> set:
     return names
 
 
-def slow_start_notice(commands) -> str:
-    """What to say first when a command has to open an app before it can work."""
-    needs_spotify = any(
-        isinstance(c, dict) and c.get("type") == "media_control" and isinstance(c.get("params"), dict)
-        and str(c["params"].get("target") or "").lower() == "spotify"
-        for c in commands
-    )
-    if needs_spotify and "Spotify" not in _running():
-        return "Spotify is closed, so I'm opening it first. One moment."
-    return ""
-
-
 def open_apps() -> str:
     names = _running()
     closed = "Spotify" not in names
     text = "Open now: " + (", ".join(sorted(names)) or "none of the watched apps")
-    return text + (". Spotify is closed; playing on it opens it first and takes up to 30 seconds." if closed else "")
+    return text + (
+        ". Spotify is closed; playing on it opens it first (takes a few seconds), so phrase your reply naturally."
+        if closed else ""
+    )
 
 
 def describe() -> str:

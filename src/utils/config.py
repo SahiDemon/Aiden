@@ -52,8 +52,39 @@ class GeminiConfig(BaseSettings):
     model: str = Field(default="gemini-2.5-flash-lite")
     max_tokens: int = Field(default=2000)
     temperature: float = Field(default=0.3)
+    timeout: float = Field(default=20.0)
+    transport: str = Field(default="rest")
+    timeout_retries: int = Field(default=1)
     auto_key_rotation: bool = Field(default=True)
     multi_key: bool = Field(default=True)
+
+    @field_validator("timeout", mode="before")
+    @classmethod
+    def _validate_timeout(cls, value: Any) -> float:
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            return 20.0
+        return parsed if parsed > 0 else 20.0
+
+    @field_validator("transport", mode="before")
+    @classmethod
+    def _validate_transport(cls, value: Any) -> str:
+        if value is None:
+            return "rest"
+        normalized = str(value).strip().lower()
+        if normalized in {"", "rest", "grpc", "grpc_asyncio"}:
+            return normalized
+        return "rest"
+
+    @field_validator("timeout_retries", mode="before")
+    @classmethod
+    def _validate_timeout_retries(cls, value: Any) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return 1
+        return max(0, parsed)
 
 
 class GroqConfig(BaseSettings):

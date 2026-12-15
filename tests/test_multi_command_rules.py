@@ -224,15 +224,13 @@ def test_a_running_command_is_shown_as_running_and_stop_marks_the_rest():
     assert activity_log.summary().count("STOPPED") == 2
 
 
-@pytest.mark.parametrize("running, commands, warns", [
-    (set(), [media("play")], True),
-    ({"Spotify"}, [media("play")], False),
-    (set(), [FAN_OFF], False),
-    (set(), [media("play", "jellyfin")], False),
+@pytest.mark.parametrize("running, mentions_closed", [
+    (set(), True),
+    ({"Spotify"}, False),
 ])
-def test_says_it_is_opening_spotify_instead_of_claiming_it_plays(monkeypatch, running, commands, warns):
+def test_live_state_tells_planner_when_spotify_is_closed(monkeypatch, running, mentions_closed):
     monkeypatch.setattr(live_state, "_running", lambda: running)
-    assert bool(live_state.slow_start_notice(commands)) is warns
+    assert ("Spotify is closed" in live_state.open_apps()) is mentions_closed
 
 
 @pytest.mark.parametrize("said, commands, missing", [

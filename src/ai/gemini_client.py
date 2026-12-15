@@ -74,7 +74,11 @@ class GeminiClient:
     def _configure_client(self):
         """Configure genai with current API key and recreate models"""
         current_key = self.api_keys[self.current_key_index]
-        genai.configure(api_key=current_key)
+        transport = (getattr(self.settings.gemini, "transport", "") or "").strip().lower()
+        if transport:
+            genai.configure(api_key=current_key, transport=transport)
+        else:
+            genai.configure(api_key=current_key)
         
         # Reinitialize models with current API key
         self.model_json = genai.GenerativeModel(
@@ -126,6 +130,13 @@ class GeminiClient:
         ]
         
         return any(indicator in error_str for indicator in rate_limit_indicators)
+
+    def _is_timeout_error(self, error: Exception) -> bool:
+        """Check if error is a request timeout / deadline exceeded error."""
+        if isinstance(error, (asyncio.TimeoutError, TimeoutError, google_exceptions.DeadlineExceeded)):
+            return True
+        error_str = str(error).lower()
+        return any(token in error_str for token in ("deadline exceeded", "timed out", "timeout"))
     
     PRIMARY_RETRY_SECONDS = 300
 
@@ -184,53 +195,76 @@ class GeminiClient:
         self._return_to_primary_if_due()
         # Track if we've rotated for this request
         rotated_this_request = False
-        max_retries = len(self.api_keys)  # Try all available keys
-        
-        for attempt in range(max_retries):
+        max_key_attempts = max(1, len(self.api_keys))
+        raw_timeout = getattr(self.settings.gemini, "timeout", 20.0)
+        try:
+            timeout = float(raw_timeout)
+        except (TypeError, ValueError):
+            timeout = 20.0
+        if timeout <= 0:
+            timeout = 20.0
+        raw_timeout_retries = getattr(self.settings.gemini, "timeout_retries", 1)
+        try:
+            max_timeout_retries = max(0, int(raw_timeout_retries))
+        except (TypeError, ValueError):
+            max_timeout_retries = 1
+
+        system_prompts = []
+        conversation = []
+
+        for msg in messages:
+            if msg["role"] == "system":
+                system_prompts.append(msg["content"])
+            elif msg["role"] == "user":
+                conversation.append({"role": "user", "parts": [msg["content"]]})
+            elif msg["role"] == "assistant":
+                conversation.append({"role": "model", "parts": [msg["content"]]})
+
+        if not conversation:
+            logger.error("No user messages found in conversation")
+            return None
+
+        user_message = conversation[-1]["parts"][0]
+        full_system_prompt = "\n\n".join(system_prompts)
+
+        history_text = ""
+        if len(conversation) > 1:
+            history_text = "Conversation History:\n"
+            for msg in conversation[:-1]:
+                prefix = "User" if msg["role"] == "user" else "Assistant"
+                history_text += f"{prefix}: {msg['parts'][0]}\n"
+            history_text += "\n"
+
+        if use_json_format:
+            full_prompt = f"{full_system_prompt}\n\n{history_text}User: {user_message}\n\nRespond with valid JSON only."
+        else:
+            full_prompt = f"{full_system_prompt}\n\n{history_text}User: {user_message}"
+
+        key_attempts = 0
+        timeout_attempts = 0
+        total_attempts = 0
+
+        while key_attempts < max_key_attempts:
+            total_attempts += 1
             try:
-                system_prompts = []
-                conversation = []
-                
-                for msg in messages:
-                    if msg["role"] == "system":
-                        system_prompts.append(msg["content"])
-                    elif msg["role"] == "user":
-                        conversation.append({"role": "user", "parts": [msg["content"]]})
-                    elif msg["role"] == "assistant":
-                        conversation.append({"role": "model", "parts": [msg["content"]]})
-                
-                if not conversation:
-                    logger.error("No user messages found in conversation")
-                    return None
-                
-                user_message = conversation[-1]["parts"][0]
-                
                 logger.debug(f"Sending request to Gemini API (key {self.current_key_index + 1}/{len(self.api_keys)}): {user_message[:100]}...")
-                
+
                 # Generate response - use appropriate model based on format
                 model = self.model_json if use_json_format else self.model_text
-                
-                full_system_prompt = "\n\n".join(system_prompts)
-                
-                history_text = ""
-                if len(conversation) > 1:
-                    history_text = "Conversation History:\n"
-                    for msg in conversation[:-1]:
-                        prefix = "User" if msg["role"] == "user" else "Assistant"
-                        history_text += f"{prefix}: {msg['parts'][0]}\n"
-                    history_text += "\n"
-                
-                if use_json_format:
-                    full_prompt = f"{full_system_prompt}\n\n{history_text}User: {user_message}\n\nRespond with valid JSON only."
-                else:
-                    full_prompt = f"{full_system_prompt}\n\n{history_text}User: {user_message}"
-                
+
                 request_started_at = time.perf_counter()
-                response = await asyncio.to_thread(model.generate_content, full_prompt)
+                response = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        model.generate_content,
+                        full_prompt,
+                        request_options={"timeout": timeout},
+                    ),
+                    timeout=timeout + 2.0,
+                )
                 logger.info("[TIMING] Gemini generation: %.0f ms | model=%s attempt=%d",
                             (time.perf_counter() - request_started_at) * 1000,
-                            self.settings.gemini.model, attempt + 1)
-                
+                            self.settings.gemini.model, total_attempts)
+
                 # If not using JSON format, return plain text wrapped in expected dict format
                 if not use_json_format:
                     result = {
@@ -242,24 +276,41 @@ class GeminiClient:
                     }
                 else:
                     result = self._parse_json_response(response.text)
-                
+
                 if result and (rotated_this_request or self.current_key_index != self.initial_key_index):
                     # Save the working key index to Redis as the new default
                     await self._save_working_key_index(self.current_key_index)
-                
+
                 if result:
                     logger.info(f"Gemini response: intent={result.get('intent')}, commands={len(result.get('commands', []))}")
                     return result
                 else:
                     logger.error("Failed to parse Gemini response")
                     return None
-                    
+
             except Exception as e:
+                # Check if this is a timeout error (bounded retries; rebuild client to drop stale connections)
+                if self._is_timeout_error(e):
+                    if timeout_attempts < max_timeout_retries:
+                        timeout_attempts += 1
+                        logger.warning(
+                            "Gemini request timed out after %.1fs (retry %d/%d); reconfiguring client and retrying",
+                            timeout, timeout_attempts, max_timeout_retries,
+                        )
+                        self._configure_client()
+                        continue
+                    logger.error(
+                        "Gemini request timed out after %.1fs (%d retry attempt(s) exhausted): %s",
+                        timeout, timeout_attempts, e,
+                    )
+                    return None
+
                 # Check if this is a rate limit error
                 if self._is_rate_limit_error(e):
-                    logger.warning(f"Rate limit error detected (attempt {attempt + 1}/{max_retries}): {e}")
-                    
-                    if self._rotate_api_key():
+                    key_attempts += 1
+                    logger.warning(f"Rate limit error detected (attempt {key_attempts}/{max_key_attempts}): {e}")
+
+                    if key_attempts < max_key_attempts and self._rotate_api_key():
                         rotated_this_request = True
                         logger.info(f"Retrying with new API key (key {self.current_key_index + 1})")
                         continue  # Retry with new key
@@ -267,12 +318,12 @@ class GeminiClient:
                         logger.error("Cannot rotate API key, all keys may be exhausted")
                         return None
                 else:
-                    # Not a rate limit error, log and return
+                    # Not a rate limit or timeout error, log and return
                     logger.error(f"Error in Gemini chat (non-rate-limit): {e}", exc_info=True)
                     return None
-        
+
         # If we exhausted all retries
-        logger.error(f"Failed after {max_retries} attempts with all available API keys")
+        logger.error(f"Failed after {max_key_attempts} attempts with all available API keys")
         return None
     
     def _parse_json_response(self, response_text: str) -> Optional[Dict[str, Any]]:

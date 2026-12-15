@@ -216,3 +216,50 @@ async def test_booster_status_speaks_only_the_result(captured_broadcasts):
     reply = await a._process_user_message("is the booster on", source="local")
     assert [assistant_module.strip_expression(t) for t in a.tts.spoken] == [real]
     assert reply == real
+
+
+SPOTIFY_PLAY = {"type": "media_control", "params": {"action": "play", "target": "spotify"}}
+SHUTDOWN_TIMER = {"type": "scheduled_command", "params": {"action": "shutdown", "duration_seconds": 2700}}
+
+
+@pytest.mark.asyncio
+async def test_multi_command_with_spotify_speaks_planned_reply_once_without_override(captured_broadcasts):
+    events = []
+    planned = "Okay, opening Spotify on your speakers and launching Notepad."
+    a = make_assistant(plan([SPOTIFY_PLAY, OPEN, SHUTDOWN_TIMER], response=planned), events, ok)
+    reply = await a._process_user_message("play spotify on my speakers and open notepad", source="local")
+    assert len(a.tts.spoken) == 1
+    assert planned in assistant_module.strip_expression(a.tts.spoken[0])
+    texts = [p["content"] for k, p in captured_broadcasts if k == "message" and p.get("role") == "assistant"]
+    assert texts == [planned]
+    assert reply == planned
+    update = a.context_manager.update_context.await_args.kwargs["ai_response"]
+    assert update["response"] == planned
+
+
+@pytest.mark.asyncio
+async def test_spotify_command_failure_still_speaks_failure_followup(captured_broadcasts):
+    events = []
+    failed = lambda cmds: [{"success": False, "command": "media_control", "params": cmds[0]["params"],
+                            "response_data": None, "error": "no device"}]
+    a = make_assistant(plan([SPOTIFY_PLAY], response="Opening Spotify to play music."), events, failed)
+    reply = await a._process_user_message("play something on spotify", source="local")
+    assert len(a.tts.spoken) == 2
+    assert "Opening Spotify to play music." in assistant_module.strip_expression(a.tts.spoken[0])
+    assert "couldn't complete that media action" in assistant_module.strip_expression(a.tts.spoken[1]).lower()
+    assert "couldn't complete that media action" in reply.lower()
+
+
+@pytest.mark.asyncio
+async def test_spotify_plus_boost_speaks_planned_reply_then_boost_result(captured_broadcasts):
+    events = []
+    real = "Gaming Boost active: cleaned 1.0 GB."
+    results = lambda cmds: [
+        {"success": True, "command": "media_control", "params": cmds[0]["params"], "response_data": None},
+        {"success": True, "command": "game_booster", "params": cmds[1]["params"],
+         "response_data": {"type": "game_booster", "message": real}},
+    ]
+    a = make_assistant(plan([SPOTIFY_PLAY, BOOST], response="Opening Spotify and boosting your PC."), events, results)
+    await a._process_user_message("play spotify and boost my pc", source="local")
+    assert len(a.tts.spoken) == 2
+    assert "Opening Spotify and boosting your PC." in assistant_module.strip_expression(a.tts.spoken[0])

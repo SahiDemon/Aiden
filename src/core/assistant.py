@@ -28,7 +28,6 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-from src.core import live_state
 from src.core.assistant_helpers import (
     _normalize_intent_text,
     _repair_contextual_media_request,
@@ -1676,7 +1675,6 @@ class AidenAssistant:
 
             expecting_followup = ai_response.get("expecting_followup", False)
             spoke_first = False
-            notice = ""
             had_failure = False
 
             # A follow-up question can coexist with an executable command
@@ -1704,13 +1702,11 @@ class AidenAssistant:
                     expecting_followup=bool(expecting_followup), needs_context=needs_context,
                 ):
                     spoke_first = True
-                    # Do not claim an outcome that is still up to half a minute away.
-                    notice = await asyncio.to_thread(live_state.slow_start_notice, commands)
-                    spoken = notice or self._spoken_reply(
+                    spoken = self._spoken_reply(
                         response_text, raw_response, tone, mood=mood_for_reply(intent, response_text))
                     speech_task = asyncio.create_task(self._speak_async(spoken, source=source))
                     await asyncio.sleep(0)
-                    await self._broadcast_assistant_message(notice or response_text, source, client_message_id)
+                    await self._broadcast_assistant_message(response_text, source, client_message_id)
                     execution_results = await self._run_plan(self._execute_while_speaking(commands, speech_task))
                 else:
                     execution_results = await self._run_plan(self.executor.execute_multiple(commands))
@@ -1740,7 +1736,7 @@ class AidenAssistant:
                     )
 
                 if spoke_first:
-                    if notice or had_failure or plan_needs_result_after_ack(commands):
+                    if had_failure or plan_needs_result_after_ack(commands):
                         # Queue the real outcome (failure reason, or e.g. what a boost actually did)
                         # behind the short acknowledgement already being spoken.
                         await speech_task
